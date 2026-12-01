@@ -221,7 +221,11 @@ public struct FusedDistance: Hashable, Sendable {
 
 /// Combines the monocular camera distance and the LiDAR distance of each track: LiDAR alone up to 4.5 m, a linear
 /// blend from 4.5 to 6 m (camera weight 0 → 1), the camera beyond; then a median over the last 5 frames per track.
-/// Not thread-safe (one instance per processing queue).
+///
+/// The median runs within one kind of measurement: a frame without LiDAR in the middle of LiDAR frames repeats the
+/// last output (up to `maxLidarDropoutFrames`, so a single unreadable depth frame does not show the camera value),
+/// and a real change between camera-only and LiDAR-involved values restarts the window (so 5 m from the camera does
+/// not linger for frames after LiDAR measured 1.8 m). Not thread-safe (one instance per processing queue).
 public final class LidarFusion {
     /// LiDAR distance up to which LiDAR alone is used, metres.
     public static let lidarOnlyMaxMeters = 4.5
@@ -232,9 +236,13 @@ public final class LidarFusion {
     /// Tracks without an update for this long are forgotten, seconds.
     public static let forgetSeconds: TimeInterval = 1.5
 
+    /// Frames without LiDAR bridged with the last LiDAR-based output before the camera value takes over.
+    public static let maxLidarDropoutFrames = 3
+
     private var windows: [Int: [Double]] = [:]
     private var lastOutput: [Int: FusedDistance] = [:]
     private var lastSeen: [Int: TimeInterval] = [:]
+    private var dropouts: [Int: Int] = [:]
 
     public init() {}
 
@@ -242,6 +250,7 @@ public final class LidarFusion {
         windows.removeAll()
         lastOutput.removeAll()
         lastSeen.removeAll()
+        dropouts.removeAll()
     }
 
     /// One frame's combination (no filtering). The LiDAR distance decides the zone; without LiDAR → camera; without a
@@ -263,6 +272,16 @@ public final class LidarFusion {
         forgetStale(now: timestamp)
         guard let combined = Self.combine(cameraMeters: cameraMeters, lidarMeters: lidarMeters) else { return nil }
         var window = windows[trackID] ?? []
+        if let previous = lastOutput[trackID], previous.source.usesLidar != combined.source.usesLidar {
+            if previous.source.usesLidar, (dropouts[trackID] ?? 0) < Self.maxLidarDropoutFrames {
+                // LiDAR missed this frame (reflection, box jitter): keep the LiDAR-based value for a moment.
+                dropouts[trackID] = (dropouts[trackID] ?? 0) + 1
+                lastSeen[trackID] = timestamp
+                return previous
+            }
+            window.removeAll()
+        }
+        dropouts[trackID] = 0
         window.append(combined.meters)
         if window.count > Self.windowSize { window.removeFirst(window.count - Self.windowSize) }
         windows[trackID] = window
@@ -290,6 +309,7 @@ public final class LidarFusion {
             lastSeen[id] = nil
             windows[id] = nil
             lastOutput[id] = nil
+            dropouts[id] = nil
         }
     }
 }

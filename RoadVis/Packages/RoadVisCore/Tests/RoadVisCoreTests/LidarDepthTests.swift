@@ -175,6 +175,21 @@ final class LidarDepthTests: XCTestCase {
         XCTAssertEqual(LidarFusion.median([3, 1, 2, 4]), 2.5)
     }
 
+    func testSourceChangeRestartsTheWindow() {
+        let fusion = LidarFusion()
+        // Camera-only frames at 5 m, then LiDAR measures 1.8 m: the first LiDAR frame already shows 1.8 m.
+        for i in 0..<5 { _ = fusion.fuse(trackID: 1, cameraMeters: 5, lidarMeters: nil, timestamp: Double(i) / 15) }
+        let first = fusion.fuse(trackID: 1, cameraMeters: 5, lidarMeters: 1.8, timestamp: 0.4)
+        XCTAssertEqual(first, FusedDistance(meters: 1.8, source: .lidar))
+        // LiDAR lost for longer than the bridge: the camera value takes over again.
+        var last: FusedDistance?
+        for i in 0..<(LidarFusion.maxLidarDropoutFrames + 1) {
+            last = fusion.fuse(trackID: 1, cameraMeters: 5, lidarMeters: nil, timestamp: 0.5 + Double(i) / 15)
+            if i < LidarFusion.maxLidarDropoutFrames { XCTAssertEqual(last?.source, .lidar) }
+        }
+        XCTAssertEqual(last, FusedDistance(meters: 5, source: .camera))
+    }
+
     // MARK: Calibrator
 
     func testCalibratorConvergesAfterMinimumSamples() {
