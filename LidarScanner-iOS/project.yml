@@ -17,6 +17,7 @@ targets:
       properties:
         CFBundleDisplayName: LiDAR Скан
         NSCameraUsageDescription: Камера и LiDAR нужны для 3D-сканирования.
+        NSLocalNetworkUsageDescription: Трансляция скана LiDAR в браузер на компьютере в той же сети Wi-Fi.
         UIRequiredDeviceCapabilities: [arkit]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

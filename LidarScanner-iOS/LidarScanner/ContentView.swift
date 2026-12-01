@@ -58,6 +58,16 @@ struct ContentView: View {
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(.ultraThinMaterial, in: Capsule())
             Spacer()
+            if scan.mode != .room {
+                Button { scan.toggleStreaming() } label: {
+                    Image(systemName: "dot.radiowaves.left.and.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(scan.streaming ? Color.black : Color.white)
+                        .padding(8)
+                        .background(scan.streaming ? AnyShapeStyle(Color.green) : AnyShapeStyle(.ultraThinMaterial), in: Circle())
+                }
+                .accessibilityLabel("Трансляция в браузер")
+            }
             if let d = scan.centerDistance, scan.mode != .room {
                 Text(metres(d))
                     .font(.footnote.monospacedDigit().weight(.semibold))
@@ -80,6 +90,14 @@ struct ContentView: View {
 
     private var infoPanel: some View {
         VStack(spacing: 4) {
+            if scan.streaming && scan.mode != .room {
+                VStack(spacing: 2) {
+                    Text(scan.streamURL ?? "Нет адреса Wi-Fi").font(.callout.monospaced().weight(.bold)).textSelection(.enabled)
+                    Text("Откройте адрес в браузере на компьютере · клиентов: \(scan.streamClients) · \(scan.streamFPS) кадр/с")
+                        .font(.caption)
+                }
+                .foregroundStyle(.green)
+            }
             if !scan.status.isEmpty {
                 Text(scan.status).font(.footnote.weight(.semibold)).foregroundStyle(.yellow)
             }

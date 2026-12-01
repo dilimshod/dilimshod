@@ -19,6 +19,10 @@ final class ScanController: NSObject, ObservableObject, ARSessionDelegate, ARSCN
     @Published var status = ""
     @Published private(set) var busy = false
     @Published private(set) var lidarAvailable = true
+    @Published private(set) var streaming = false
+    @Published private(set) var streamURL: String?
+    @Published private(set) var streamClients = 0
+    @Published private(set) var streamFPS = 0
 
     let sceneView = ARSCNView(frame: .zero)
 
@@ -39,6 +43,13 @@ final class ScanController: NSObject, ObservableObject, ARSessionDelegate, ARSCN
     private var frameIndex = 0
     private var lastCloudRender = Date.distantPast
     private var running = false
+    private let server = LiveServer()
+    private var streamOn = false
+    private var lastStreamTime: TimeInterval = 0
+    private var sentInSecond = 0
+    private var secondStart: TimeInterval = 0
+    /// Целевая частота трансляции, кадров/с (кадр ≈ 0,3 МБ).
+    var streamRate: Double = 10
 
     override init() {
         super.init()
@@ -50,6 +61,35 @@ final class ScanController: NSObject, ObservableObject, ARSessionDelegate, ARSCN
         sceneView.scene.rootNode.addChildNode(cloudNode)
         sceneView.scene.rootNode.addChildNode(measureRoot)
         measureRoot.isHidden = true
+        server.onClientsChanged = { [weak self] n in DispatchQueue.main.async { self?.streamClients = n } }
+        server.onError = { [weak self] e in DispatchQueue.main.async { self?.status = "Трансляция: \(e)" } }
+    }
+
+    // MARK: Трансляция в браузер
+
+    func toggleStreaming() {
+        if streaming {
+            server.stop()
+            streaming = false
+            streamOn = false
+            streamURL = nil
+            UIApplication.shared.isIdleTimerDisabled = false
+            return
+        }
+        do {
+            try server.start()
+            streaming = true
+            streamOn = true
+            if let ip = LiveServer.localAddress() {
+                streamURL = "http://\(ip):\(LiveServer.httpPort.rawValue)"
+            } else {
+                streamURL = nil
+                status = "Нет Wi-Fi: подключите iPhone и компьютер к одной сети"
+            }
+            UIApplication.shared.isIdleTimerDisabled = true
+        } catch {
+            status = "Трансляция не запустилась: \(error.localizedDescription)"
+        }
     }
 
     // MARK: Сессия
@@ -149,6 +189,18 @@ final class ScanController: NSObject, ObservableObject, ARSessionDelegate, ARSCN
                 self.centerDistance = dist
                 if m == .depth { self.depthImage = img }
             }
+        }
+
+        if streamOn && server.clientCount > 0 && frame.timestamp - lastStreamTime >= 1 / streamRate {
+            lastStreamTime = frame.timestamp
+            if let packet = FramePacket.make(frame) { server.broadcast(packet) }
+            sentInSecond += 1
+        }
+        if frame.timestamp - secondStart >= 1 {
+            let fps = sentInSecond
+            sentInSecond = 0
+            secondStart = frame.timestamp
+            DispatchQueue.main.async { self.streamFPS = fps }
         }
 
         if m == .depth && saveDepthRequested {
