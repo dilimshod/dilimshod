@@ -10,6 +10,7 @@ struct SettingsView: View {
                 LanguageSettingsSection()
                 SettingsRecognitionSection()
                 SettingsFollowingDistanceSection()
+                SettingsLidarSection()
                 DriverAssistSettingsSection()
                 TripSettingsSection()
                 SettingsExperimentsSection()
@@ -224,6 +225,88 @@ private struct SettingsFollowingDistanceSection: View {
             Text(l: "settings.fd.title")
         } footer: {
             Text(l: "settings.fd.footer")
+        }
+    }
+}
+
+// MARK: - LiDAR
+
+/// LiDAR depth mode (only on devices with a LiDAR scanner): mode, scan view default, monocular scale learning.
+private struct SettingsLidarSection: View {
+    @Environment(AppState.self) private var app
+    @State private var confirmReset = false
+
+    private static let kinds: [VehicleKind] = [.car, .truck, .bus, .motorcycle, .bicycle, .person]
+
+    var body: some View {
+        @Bindable var settings = app.settings
+        if app.recognition.isLidarAvailable {
+            let scales = MonocularScaleCalibrator.decode(settings.lidarScales)
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker(L("lidar.mode"), selection: $settings.lidarMode) {
+                        Text(l: "lidar.mode.off").tag(LidarMode.off.rawValue)
+                        Text(l: "lidar.mode.auto").tag(LidarMode.auto.rawValue)
+                        Text(l: "lidar.mode.on").tag(LidarMode.on.rawValue)
+                    }
+                    Text(modeHint(settings.lidarModeValue))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if app.recognition.isLidarActive {
+                    Label(L("lidar.status.active"), systemImage: "dot.radiowaves.left.and.right")
+                        .foregroundStyle(.cyan)
+                }
+                if let error = app.recognition.lidarError {
+                    Text(verbatim: L("lidar.err.title") + ": " + error)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+                Toggle(L("lidar.scanDefault"), isOn: $settings.lidarScanViewDefault)
+                    .disabled(settings.lidarModeValue == .off)
+                Toggle(isOn: $settings.lidarScaleLearning) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(l: "lidar.scale")
+                        Text(l: "lidar.scale.hint")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                if scales.isEmpty {
+                    Text(l: "lidar.scale.none")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(Self.kinds.filter { scales[$0] != nil }, id: \.self) { kind in
+                        LabeledContent(kind.localizedName,
+                                       value: "× " + RVFormat.appDecimal(scales[kind] ?? 1, digits: 2))
+                            .monospacedDigit()
+                    }
+                }
+                Button(L("lidar.scale.reset"), role: .destructive) {
+                    confirmReset = true
+                }
+                .disabled(scales.isEmpty)
+                .confirmationDialog(L("lidar.scale.resetConfirm"), isPresented: $confirmReset,
+                                    titleVisibility: .visible) {
+                    Button(L("common.reset"), role: .destructive) {
+                        app.recognition.resetMonocularScales()
+                    }
+                    Button(L("common.cancel"), role: .cancel) {}
+                }
+            } header: {
+                Text(l: "lidar.title")
+            } footer: {
+                Text(l: "lidar.footer")
+            }
+        }
+    }
+
+    private func modeHint(_ mode: LidarMode) -> String {
+        switch mode {
+        case .off: return L("lidar.mode.off.hint")
+        case .auto: return L("lidar.mode.auto.hint")
+        case .on: return L("lidar.mode.on.hint")
         }
     }
 }
@@ -618,6 +701,19 @@ private struct HoodCalibrationRow: View {
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
                 }
+            }
+            if let lead = app.recognition.leadVehicle, lead.distanceSource == .lidar {
+                // LiDAR measures camera → car rear precisely (not bumper to bumper): shown next to the input.
+                LabeledContent {
+                    Text(verbatim: RVFormat.gapMeters(lead.cameraDistanceMeters))
+                        .monospacedDigit()
+                        .foregroundStyle(.cyan)
+                } label: {
+                    Label(L("lidar.calib.cameraDistance"), systemImage: "dot.radiowaves.left.and.right")
+                }
+                Text(l: "lidar.calib.hint")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
             }
             Button {
                 guard let d = cameraDistance else { return }

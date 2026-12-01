@@ -36,11 +36,15 @@ struct DetectionOverlayView: View {
     let pedestrianHazards: [Int: PedestrianHazardLevel]
     /// Show each vehicle's ≈ ground speed on its label chip (`AppSettings.showSpeedEstimates`).
     let showSpeed: Bool
+    /// LiDAR scan view: non-lead boxes measured by LiDAR show "LiDAR 1,8 m" on their chip (the lead keeps its line).
+    let showLidarDistances: Bool
 
     init(tracks: [TrackedObject], imageSize: CGSize, showLabels: Bool = true,
          lead: LeadVehicle? = nil, leadStatus: DistanceStatus = .unknown, selectedTrackID: Int? = nil,
-         pedestrianHazards: [Int: PedestrianHazardLevel] = [:], showSpeed: Bool = false) {
+         pedestrianHazards: [Int: PedestrianHazardLevel] = [:], showSpeed: Bool = false,
+         showLidarDistances: Bool = false) {
         self.showSpeed = showSpeed
+        self.showLidarDistances = showLidarDistances
         self.tracks = tracks
         self.imageSize = imageSize
         self.showLabels = showLabels
@@ -74,7 +78,9 @@ struct DetectionOverlayView: View {
                                  hazard: pedestrianHazards[track.id],
                                  isSelected: selectedTrackID == track.id,
                                  showLabel: showLabels && track.isConfirmed,
-                                 showSpeed: showSpeed)
+                                 showSpeed: showSpeed,
+                                 lidarText: showLidarDistances && !isLead
+                                    ? DetectionOverlayView.lidarDistanceText(for: track) : nil)
                 }
             }
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
@@ -138,6 +144,13 @@ struct DetectionOverlayView: View {
     static func primaryText(for track: TrackedObject) -> String {
         if track.kind == .trafficLight { return titleText(for: track) }
         return titleText(for: track) + " \(confidencePercent(for: track))%"
+    }
+
+    /// "1,8 m" for a confirmed, measured track whose distance comes from LiDAR; nil otherwise.
+    static func lidarDistanceText(for track: TrackedObject) -> String? {
+        guard track.isConfirmed, track.missed == 0, track.distanceSource == .lidar,
+              let meters = track.distanceMeters, meters.isFinite, meters > 0 else { return nil }
+        return RVFormat.gapMeters(meters)
     }
 
     /// "≈54 км/ч" for the box chip of a vehicle with a ground-speed estimate; nil otherwise.
@@ -214,14 +227,17 @@ private struct TrackBoxView: View {
     let isSelected: Bool
     let showLabel: Bool
     let showSpeed: Bool
+    /// LiDAR distance for the chip (scan view), nil = none.
+    let lidarText: String?
 
     /// False until the spring-in has run. Tracks that come back after a short gap (hits > 3) skip the spring-in.
     @State private var appeared: Bool
 
     init(track: TrackedObject, rect: CGRect, containerSize: CGSize, thin: Bool, isLead: Bool,
          leadStatus: DistanceStatus, hazard: PedestrianHazardLevel?, isSelected: Bool, showLabel: Bool,
-         showSpeed: Bool = false) {
+         showSpeed: Bool = false, lidarText: String? = nil) {
         self.showSpeed = showSpeed
+        self.lidarText = lidarText
         self.track = track
         self.rect = rect
         self.containerSize = containerSize
@@ -294,7 +310,8 @@ private struct TrackBoxView: View {
             if showLabel {
                 // Fixed-width slot: the chip hugs its text and truncates beyond the maximum width.
                 TrackLabelChip(track: track, color: color, isLead: isLead, isEmphasized: isEmphasized,
-                               speedText: showSpeed ? DetectionOverlayView.chipSpeedText(for: track) : nil)
+                               speedText: showSpeed ? DetectionOverlayView.chipSpeedText(for: track) : nil,
+                               lidarText: lidarText)
                     .frame(width: RVTheme.HUD.maxLabelWidth, alignment: alignTrailing ? .trailing : .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .alignmentGuide(.top) { dimensions in
@@ -325,6 +342,8 @@ private struct TrackLabelChip: View {
     let isEmphasized: Bool
     /// "54" (km/h) of a moving vehicle; nil hides the speed part.
     var speedText: String? = nil
+    /// "1,8 m" measured by LiDAR (scan view); nil hides it.
+    var lidarText: String? = nil
 
     var body: some View {
         HStack(spacing: 4) {
@@ -336,6 +355,16 @@ private struct TrackLabelChip: View {
                     .foregroundStyle(color)
             }
             Text(DetectionOverlayView.compactTitleText(for: track))
+            if let lidarText {
+                // Distance first priority (like the speed): the class name truncates before it.
+                HStack(spacing: 2) {
+                    LidarBadge()
+                    Text(lidarText)
+                        .font(RVTheme.font(11, weight: .bold))
+                }
+                .padding(.leading, 2)
+                .layoutPriority(3)
+            }
             if let speedText {
                 // Speed first priority: the class name truncates before the speed does.
                 HStack(spacing: 2) {

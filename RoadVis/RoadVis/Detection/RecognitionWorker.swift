@@ -48,6 +48,10 @@ final class RecognitionWorker: @unchecked Sendable {
         var learningSendLocation = false
         /// Local sample storage cap, MB.
         var learningStorageLimitMB = LearningStorePolicy.defaultLimitMB
+        /// LiDAR mode: render the depth heat map of every processed frame ("scan view").
+        var lidarScanViewEnabled = false
+        /// Learn the monocular scale from LiDAR and apply it to camera distances (`settings.lidarScaleLearning`).
+        var lidarScaleLearning = true
     }
 
     /// Snapshot published after every processed frame.
@@ -91,6 +95,16 @@ final class RecognitionWorker: @unchecked Sendable {
         /// while auto horizon is off), with the frame orientation it belongs to.
         var measuredHorizon: Double?
         var measuredHorizonIsLandscape: Bool
+        /// Horizontal field of view used for the distance estimates of this frame, degrees.
+        var horizontalFieldOfView: Double
+        /// The frame came with LiDAR depth (ARKit source).
+        var hasDepth: Bool = false
+        /// Depth heat map of this frame (only while the scan view is on).
+        var scanImage: LidarScanImage? = nil
+        /// Monocular scales in effect (learned this session or persisted), by kind.
+        var monocularScales: [VehicleKind: Double] = [:]
+        /// `resetCalibration(epoch:)` value the scales belong to (the main actor ignores older ones).
+        var calibrationEpoch: Int = 0
     }
 
     /// Load results of the two models.
@@ -167,6 +181,11 @@ final class RecognitionWorker: @unchecked Sendable {
     private let learning = LearningCollector()
     /// "No detector output for 30 s of driving" watchdog of a downloaded model.
     private var modelHealth = ModelHealthMonitor()
+    /// LiDAR mode: per-track fusion of the camera estimate with the LiDAR depth (5-frame median).
+    private let trackFusion = LidarFusion()
+    /// Learns LiDAR ÷ monocular per kind while LiDAR measures (`Inputs.lidarScaleLearning`).
+    private var calibrator = MonocularScaleCalibrator()
+    private var calibrationEpoch = 0
 
     // MARK: Lock-protected
     private let lock = NSLock()
@@ -233,7 +252,35 @@ final class RecognitionWorker: @unchecked Sendable {
     /// nonisolated closure that may run on the camera's frames queue.
     func attach(to camera: CameraService) {
         camera.frameHandler = { [weak self] pixelBuffer, time in
-            self?.handleFrame(pixelBuffer, time: time)
+            let seconds: TimeInterval? = time.isValid && time.seconds.isFinite ? time.seconds : nil
+            self?.handleFrame(WorkerFrame(pixelBuffer: pixelBuffer, timestamp: seconds, depth: nil, fieldOfView: nil))
+        }
+    }
+
+    /// Installs the frame handler on the LiDAR (ARKit) source: upright BGRA frames with depth. The gate lets the
+    /// source skip the YUV → BGRA conversion of frames this worker would drop anyway.
+    func attach(toLidar source: LidarFrameSource) {
+        source.frameGate = { [weak self] in
+            self?.canAcceptFrame() ?? false
+        }
+        source.frameHandler = { [weak self] frame in
+            self?.handleFrame(WorkerFrame(pixelBuffer: frame.pixelBuffer, timestamp: frame.timestamp,
+                                          depth: frame.depth, fieldOfView: frame.horizontalFieldOfView))
+        }
+    }
+
+    /// Scales learned in earlier sessions (`settings.lidarScales`), used until this session has its own.
+    func setPersistedScales(_ scales: [VehicleKind: Double]) {
+        queue.async { [self] in
+            calibrator.persisted = scales
+        }
+    }
+
+    /// Forgets every learned / persisted scale; later outputs carry `epoch`.
+    func resetCalibration(epoch: Int) {
+        queue.async { [self] in
+            calibrator.reset()
+            calibrationEpoch = epoch
         }
     }
 
@@ -282,6 +329,7 @@ final class RecognitionWorker: @unchecked Sendable {
                 corridorCenterX = 0.5
                 learning.resetMemory()
                 modelHealth.reset()
+                trackFusion.reset()
             }
         }
     }
@@ -313,6 +361,7 @@ final class RecognitionWorker: @unchecked Sendable {
             makeClassifier.reset()
             learning.resetMemory()
             modelHealth.reset()
+            trackFusion.reset()
             generation = newGeneration
             lastFrameTimestamp = nil
         }
@@ -344,7 +393,17 @@ final class RecognitionWorker: @unchecked Sendable {
 
     // MARK: - Frames (camera frames queue)
 
-    private func handleFrame(_ pixelBuffer: CVPixelBuffer, time: CMTime) {
+    /// True when a frame arriving now would be processed (same checks as `handleFrame`, nothing reserved).
+    func canAcceptFrame() -> Bool {
+        let now = ProcessInfo.processInfo.systemUptime
+        let minInterval = 1 / Self.maxFramesPerSecond
+        return locked {
+            isActive && (detectorReady || inputs.laneDetectionEnabled) && !isBusy
+                && now - lastAcceptedUptime >= minInterval * 0.9
+        }
+    }
+
+    private func handleFrame(_ frame: WorkerFrame) {
         let now = ProcessInfo.processInfo.systemUptime
         let minInterval = 1 / Self.maxFramesPerSecond
         lock.lock()
@@ -359,22 +418,26 @@ final class RecognitionWorker: @unchecked Sendable {
         lastAcceptedUptime = now
         lock.unlock()
 
-        // The buffer is handed over to the processing queue exclusively (the camera never touches it again).
-        let frame = UncheckedFrame(pixelBuffer: pixelBuffer)
+        // The buffer is handed over to the processing queue exclusively (the source never touches it again).
         queue.async { [self] in
-            process(frame.pixelBuffer, time: time)
+            process(frame)
             locked { isBusy = false }
         }
     }
 
     // MARK: - Processing (processing queue)
 
-    private func process(_ pixelBuffer: CVPixelBuffer, time: CMTime) {
+    private func process(_ frame: WorkerFrame) {
+        let pixelBuffer: CVPixelBuffer = frame.pixelBuffer
         let frameInputs = locked { inputs }
         let width = CVPixelBufferGetWidth(pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer)
         guard width > 0, height > 0 else { return }
-        let timestamp = time.isValid && time.seconds.isFinite ? time.seconds : ProcessInfo.processInfo.systemUptime
+        let timestamp: TimeInterval = frame.timestamp ?? ProcessInfo.processInfo.systemUptime
+        // ARKit frames carry the FOV of their own (4:3) format from the intrinsics.
+        let fieldOfView: Double = frame.fieldOfView ?? camera.horizontalFieldOfView
+        let depth: LidarDepthFrame? = frame.depth
+        let scanImage: LidarScanImage? = frameInputs.lidarScanViewEnabled ? depth.flatMap { LidarScanImage.make(from: $0) } : nil
 
         // One horizon for the lane ROI, the lead corridor, the roadway zone and the light selection of this frame.
         let horizon = horizonInUse(inputs: frameInputs, width: width, height: height)
@@ -400,7 +463,10 @@ final class RecognitionWorker: @unchecked Sendable {
                                       laneEstimate: laneEstimate, pedestrianHazards: [], roadStaff: [],
                                       roadwayZone: nil, corridor: leadTracker.corridor, horizonY: horizon,
                                       measuredHorizon: measuredHorizon,
-                                      measuredHorizonIsLandscape: width >= height))
+                                      measuredHorizonIsLandscape: width >= height,
+                                      horizontalFieldOfView: fieldOfView, hasDepth: depth != nil,
+                                      scanImage: scanImage, monocularScales: calibrator.scales,
+                                      calibrationEpoch: calibrationEpoch))
             }
             return
         }
@@ -425,10 +491,26 @@ final class RecognitionWorker: @unchecked Sendable {
         // The hard-frame selector sees the tracker's own output (before the sidewalk filter below removes persons):
         // a person dropped there must not look like a dead, short-lived track.
         let trackerTracks = tracks
-        let geometry = CameraGeometry(horizontalFOVDegrees: camera.horizontalFieldOfView,
+        let geometry = CameraGeometry(horizontalFOVDegrees: fieldOfView,
                                       imageWidth: Double(width), imageHeight: Double(height))
         tracks = estimator.update(tracks: tracks, ownSpeedKmh: frameInputs.ownSpeedKmh,
                                   geometry: geometry, timestamp: timestamp)
+        // LiDAR: depth of each measured box, scale learning, fused distances (camera estimate × learned scale
+        // outside LiDAR mode). The lead tracker and the pedestrian check get the same information.
+        var lidarSamples: [Int: LidarDistance] = [:]
+        if let depth {
+            lidarSamples = sampleLidar(tracks: tracks, depth: depth)
+            if frameInputs.lidarScaleLearning {
+                learnScales(tracks: tracks, samples: lidarSamples, geometry: geometry)
+            }
+        }
+        let scales: [VehicleKind: Double] = frameInputs.lidarScaleLearning ? calibrator.scales : [:]
+        tracks = fuseDistances(tracks, samples: lidarSamples, hasDepth: depth != nil, scales: scales,
+                               timestamp: timestamp)
+        leadTracker.lidarActive = depth != nil
+        leadTracker.lidarDistances = lidarSamples.mapValues(\.meters)
+        leadTracker.monocularScale = scales
+        pedestrianDetector.monocularScale = scales[.person] ?? 1
         let leadVehicle = updateLeadVehicle(tracks: tracks, inputs: frameInputs, geometry: geometry,
                                             timestamp: timestamp, horizon: horizon)
         // Roadway / sidewalk split: persons outside the roadway zone (not moving toward it) are dropped here, before
@@ -478,7 +560,9 @@ final class RecognitionWorker: @unchecked Sendable {
                             pedestrianHazards: pedestrianHazards, roadStaff: roadStaff,
                             roadwayZone: frameInputs.detection.trackPedestrians ? roadwayEstimator.zone : nil,
                             corridor: leadTracker.corridor, horizonY: horizon, measuredHorizon: measuredHorizon,
-                            measuredHorizonIsLandscape: width >= height)
+                            measuredHorizonIsLandscape: width >= height, horizontalFieldOfView: fieldOfView,
+                            hasDepth: depth != nil, scanImage: scanImage, monocularScales: calibrator.scales,
+                            calibrationEpoch: calibrationEpoch)
         outputHandler?(output)
 
         // Continuous learning, after the snapshot went out (does not delay the UI). Cheap per frame; the quality
@@ -520,6 +604,74 @@ final class RecognitionWorker: @unchecked Sendable {
             detector.downloadedModel = nil
             modelFailureHandler?(version, nil)
         }
+    }
+
+    // MARK: - LiDAR (processing queue)
+
+    /// LiDAR distance of every measured vehicle / person box (nil entries = too few trustworthy depth pixels:
+    /// windscreen reflection, IR-blocking coating, out of range → the camera estimate stays).
+    private func sampleLidar(tracks: [TrackedObject], depth: LidarDepthFrame) -> [Int: LidarDistance] {
+        var result: [Int: LidarDistance] = [:]
+        for track in tracks where track.missed == 0 {
+            guard let region = LidarSampleRegion.forKind(track.kind) else { continue }
+            if let distance = LidarDepthSampler.distance(box: track.box, depth: depth.depth,
+                                                         confidence: depth.confidence, width: depth.width,
+                                                         height: depth.height, mapping: depth.mapping,
+                                                         region: region) {
+                result[track.id] = distance
+            }
+        }
+        return result
+    }
+
+    /// Feeds the scale calibrator with confirmed, measured, untruncated boxes that LiDAR sees well (flat region).
+    /// Vehicles are compared with the lead tracker's width + height estimate, persons with the height estimate.
+    private func learnScales(tracks: [TrackedObject], samples: [Int: LidarDistance], geometry: CameraGeometry) {
+        for track in tracks where track.missed == 0 && track.isConfirmed {
+            guard let lidar = samples[track.id], lidar.validFraction >= 0.3, lidar.spread <= 0.5 else { continue }
+            var monocular: Double?
+            if track.kind == .person {
+                guard track.box.maxY < 0.985, track.box.minY > 0.005 else { continue }
+                monocular = MonocularDistance.distance(realHeight: VehicleKind.person.typicalHeightMeters ?? 1.7,
+                                                       normalizedBoxHeight: track.box.height, geometry: geometry)
+            } else if track.kind.isVehicle, track.kind != .bicycle,
+                      let raw = LeadVehicleTracker.rawDistance(for: track.kind, box: track.box, geometry: geometry),
+                      !raw.1.contains("обрезано") {
+                monocular = raw.0
+            }
+            if let monocular {
+                calibrator.add(kind: track.kind, lidarMeters: lidar.meters, monocularMeters: monocular)
+            }
+        }
+    }
+
+    /// Track distances for drawing, the detail card and the pedestrian check: the camera estimate × the learned scale;
+    /// with depth, fused with LiDAR per track (`LidarFusion`; coasted tracks repeat their last fused value).
+    private func fuseDistances(_ tracks: [TrackedObject], samples: [Int: LidarDistance], hasDepth: Bool,
+                               scales: [VehicleKind: Double], timestamp: TimeInterval) -> [TrackedObject] {
+        if !hasDepth { trackFusion.reset() }
+        guard hasDepth || !scales.isEmpty else { return tracks }
+        var result = tracks
+        for index in result.indices {
+            var track = result[index]
+            guard LidarSampleRegion.forKind(track.kind) != nil else { continue }
+            let camera: Double? = track.distanceMeters.map { $0 * (scales[track.kind] ?? 1) }
+            track.distanceMeters = camera
+            if hasDepth {
+                if track.missed > 0 {
+                    if let last = trackFusion.last(trackID: track.id) {
+                        track.distanceMeters = last.meters
+                        track.distanceSource = last.source
+                    }
+                } else if let fused = trackFusion.fuse(trackID: track.id, cameraMeters: camera,
+                                                       lidarMeters: samples[track.id]?.meters, timestamp: timestamp) {
+                    track.distanceMeters = fused.meters
+                    track.distanceSource = fused.source
+                }
+            }
+            result[index] = track
+        }
+        return result
     }
 
     /// Picks the lead vehicle (the vehicle strictly ahead in the own-lane corridor, see `LeadVehicleTracker`) and fuses
@@ -755,7 +907,13 @@ final class RecognitionWorker: @unchecked Sendable {
     }
 }
 
-/// Hands a pixel buffer from the camera queue to the processing queue (exclusive ownership transfer).
-private struct UncheckedFrame: @unchecked Sendable {
+/// Hands a frame from the camera / LiDAR queue to the processing queue (exclusive ownership transfer).
+private struct WorkerFrame: @unchecked Sendable {
     let pixelBuffer: CVPixelBuffer
+    /// Presentation time (system uptime clock), seconds; nil = unknown (uptime at processing is used).
+    let timestamp: TimeInterval?
+    /// LiDAR depth of the frame (ARKit source only).
+    let depth: LidarDepthFrame?
+    /// Field of view of the frame's camera format (ARKit source only; nil = `CameraService.horizontalFieldOfView`).
+    let fieldOfView: Double?
 }

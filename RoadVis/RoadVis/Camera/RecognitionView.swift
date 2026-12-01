@@ -48,9 +48,20 @@ struct RecognitionView: View {
                 CameraPermissionCard()
             } else {
                 // Stays mounted while hidden; disconnected only when the navigator's camera window shows the camera.
-                CameraPreviewView(session: pipeline.camera.session,
-                                  isConnected: isActive || !app.settings.showCameraPiP)
-                    .ignoresSafeArea()
+                // In the LiDAR mode ARKit owns the camera and its session provides the picture (4:3).
+                if pipeline.isLidarActive, let lidar = pipeline.lidar {
+                    LidarPreviewView(source: lidar, isConnected: isActive || !app.settings.showCameraPiP)
+                        .ignoresSafeArea()
+                } else {
+                    CameraPreviewView(session: pipeline.camera.session,
+                                      isConnected: isActive || !app.settings.showCameraPiP)
+                        .ignoresSafeArea()
+                }
+                if isActive && pipeline.isLidarActive && pipeline.isScanViewOn {
+                    LidarScanLayer(pipeline: pipeline)
+                        .ignoresSafeArea()
+                        .transition(.opacity)
+                }
                 if isActive {
                     LiveDetectionLayer(pipeline: pipeline, settings: app.settings,
                                        selectedTrackID: $selectedTrackID, labelInsets: leadLabelInsets)
@@ -123,6 +134,15 @@ struct RecognitionView: View {
                     VoiceMuteButton()
                     StatusDotButton(pipeline: pipeline) {
                         showStatus = true
+                    }
+                    if pipeline.isLidarActive {
+                        // Scan view toggle (LiDAR mode only): depth heat map + scan line.
+                        LidarScanButton(isOn: pipeline.isScanViewOn) {
+                            withAnimation(.easeInOut(duration: 0.25)) {
+                                pipeline.setScanView(!pipeline.isScanViewOn)
+                            }
+                        }
+                        .transition(.scale(scale: 0.8).combined(with: .opacity))
                     }
                     TrafficLightSlot(pipeline: pipeline)
                     CountersButton(total: pipeline.totalUniqueVehicles, isExpanded: countersExpanded) {
@@ -207,7 +227,8 @@ private struct LiveDetectionLayer: View {
             DetectionOverlayView(tracks: pipeline.tracks, imageSize: pipeline.frameSize,
                                  lead: lead, leadStatus: status, selectedTrackID: selectedTrackID,
                                  pedestrianHazards: DetectionOverlayView.hazardLevels(pipeline.pedestrianHazards),
-                                 showSpeed: settings.showSpeedEstimates)
+                                 showSpeed: settings.showSpeedEstimates,
+                                 showLidarDistances: pipeline.isLidarActive && pipeline.isScanViewOn)
             if let lead {
                 LeadDistanceOverlay(lead: lead, assessment: assessment, imageSize: pipeline.frameSize,
                                     labelInsets: labelInsets, showDistance: settings.showDistanceEstimates,
@@ -218,6 +239,15 @@ private struct LiveDetectionLayer: View {
             TrackHitLayer(tracks: pipeline.tracks, imageSize: pipeline.frameSize, selectedTrackID: $selectedTrackID)
         }
         .animation(.easeInOut(duration: 0.25), value: lead == nil)
+    }
+}
+
+/// Depth heat map of the LiDAR scan view (a separate view: it re-renders with every processed frame).
+private struct LidarScanLayer: View {
+    let pipeline: RecognitionPipeline
+
+    var body: some View {
+        LidarScanOverlay(image: pipeline.scanImage, imageSize: pipeline.frameSize)
     }
 }
 
@@ -658,6 +688,7 @@ private struct CounterChip: View {
 private struct BannerStack: View {
     let pipeline: RecognitionPipeline
     @Binding var hideModelBanner: Bool
+    @State private var hideLidarBanner = false
 
     /// Seconds a model banner stays on screen.
     static let modelBannerDuration: Double = 8
@@ -689,6 +720,13 @@ private struct BannerStack: View {
                     EmptyView()
                 }
             }
+            if let lidarError = pipeline.lidarError, !hideLidarBanner {
+                // ARKit failed: the normal camera took over (until the LiDAR setting changes).
+                InfoBanner(systemImage: "dot.radiowaves.left.and.right", tint: .orange,
+                           title: L("lidar.err.title"), message: lidarError) {
+                    hideLidarBanner = true
+                }
+            }
             if let error = pipeline.cameraError {
                 InfoBanner(systemImage: "video.slash.fill", tint: .red,
                            title: L("rec.banner.cameraUnavailable"), message: error, onClose: nil)
@@ -700,6 +738,9 @@ private struct BannerStack: View {
             }
         }
         .animation(.easeInOut(duration: 0.25), value: hideModelBanner)
+        .onChange(of: pipeline.lidarError) { _, _ in
+            hideLidarBanner = false
+        }
         .task(id: modelProblem && !hideModelBanner) {
             guard modelProblem, !hideModelBanner else { return }
             do { try await Task.sleep(for: .seconds(Self.modelBannerDuration)) } catch { return }

@@ -137,6 +137,9 @@ struct TrackDetailCard: View {
     private var distanceText: String? {
         let meters = lead?.distanceMeters ?? track.distanceMeters
         guard let meters, meters.isFinite, meters > 0 else { return nil }
+        let source: DistanceSource = lead?.distanceSource ?? track.distanceSource
+        if source == .lidar { return LidarDistanceText.gap(meters, source: source) + " (LiDAR)" }
+        if source == .blend { return FollowingDistanceText.gap(meters) + " (LiDAR + " + L("common.estimate") + ")" }
         return FollowingDistanceText.gap(meters) + " (" + L("common.estimate") + ")"
     }
 

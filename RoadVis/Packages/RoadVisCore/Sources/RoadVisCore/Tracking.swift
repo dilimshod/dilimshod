@@ -37,6 +37,8 @@ public struct TrackedObject: Identifiable, Hashable, Sendable {
     public var estimatedSpeedKmh: Double?
     /// True when `estimatedSpeedKmh` belongs to a vehicle coming towards us (the gap closes faster than our own speed).
     public var isOncoming: Bool = false
+    /// Where `distanceMeters` comes from (monocular camera estimate unless LiDAR mode fused a depth measurement).
+    public var distanceSource: DistanceSource = .camera
 
     public init(id: Int, kind: VehicleKind, label: String, box: BBox, confidence: Double,
                 hits: Int = 1, missed: Int = 0, firstSeen: TimeInterval, lastSeen: TimeInterval,

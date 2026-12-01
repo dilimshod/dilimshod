@@ -31,7 +31,11 @@ struct FollowingDistanceHUD: View {
     private var hasLead: Bool { lead != nil && assessment.distanceMeters != nil }
     private var status: DistanceStatus { hasLead ? assessment.status : .unknown }
     private var color: Color { RVTheme.statusColor(status) }
-    private var gapText: String { hasLead ? FollowingDistanceText.gap(assessment.distanceMeters) : "—" }
+    private var gapText: String {
+        hasLead ? LidarDistanceText.gap(assessment.distanceMeters, source: distanceSource) : "—"
+    }
+    /// Source of the lead distance (LiDAR badge).
+    private var distanceSource: DistanceSource { hasLead ? (lead?.distanceSource ?? .camera) : .camera }
 
     var body: some View {
         Group {
@@ -73,6 +77,9 @@ struct FollowingDistanceHUD: View {
                 .rvNumeric(14, weight: .bold)
                 .foregroundStyle(.white.opacity(hasLead ? 1 : 0.8))
                 .contentTransition(.numericText())
+            if distanceSource.usesLidar {
+                LidarBadge(source: distanceSource)
+            }
             if hasLead, let ttc = FollowingDistanceText.timeToCollision(assessment) {
                 Label(ttc, systemImage: "timer")
                     .rvNumeric(12, weight: .bold)
@@ -174,12 +181,17 @@ struct FollowingDistanceHUD: View {
 
     private func gapBlock(size: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(gapText)
-                .rvNumeric(size, weight: .heavy)
-                .foregroundStyle(hasLead ? color : .white.opacity(0.55))
-                .contentTransition(.numericText())
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(gapText)
+                    .rvNumeric(size, weight: .heavy)
+                    .foregroundStyle(hasLead ? color : .white.opacity(0.55))
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if distanceSource.usesLidar {
+                    LidarBadge(source: distanceSource, fontSize: 9)
+                }
+            }
             Text(gapCaption)
                 .rvNumeric(11, weight: .semibold)
                 .foregroundStyle(.white.opacity(0.72))
@@ -194,7 +206,7 @@ struct FollowingDistanceHUD: View {
         if !assessment.isStopped, let headway = assessment.timeHeadwaySeconds {
             return L("fd.headwayCaption", RVFormat.gapSeconds(headway))
         }
-        return L("fd.cameraEstimate")
+        return distanceSource.usesLidar ? L("lidar.fd.measured") : L("fd.cameraEstimate")
     }
 
     private func normBlock(size: CGFloat) -> some View {

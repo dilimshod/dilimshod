@@ -235,12 +235,16 @@ private struct LeadDistanceLabel: View {
     var body: some View {
         let status = assessment?.status ?? .unknown
         let color = RVTheme.statusColor(status)
-        let gap = FollowingDistanceText.gap(lead.distanceMeters)
+        // LiDAR-measured gaps: precise value with one decimal under 10 m, no "≈", plus a small badge.
+        let gap = LidarDistanceText.gap(lead.distanceMeters, source: lead.distanceSource)
         HStack(spacing: 4) {
             Image(systemName: RVTheme.statusSymbol(status))
                 .font(.system(size: 10, weight: .bold))
                 .foregroundStyle(color)
                 .symbolEffect(.pulse, options: .repeating, isActive: status == .danger)
+            if showDistance && lead.distanceSource.usesLidar {
+                LidarBadge(source: lead.distanceSource)
+            }
             VStack(alignment: .leading, spacing: 0) {
                 if showDistance {
                     Text(Self.text(gap: gap, assessment: assessment))

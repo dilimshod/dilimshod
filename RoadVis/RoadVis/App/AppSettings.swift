@@ -58,6 +58,19 @@ final class AppSettings {
     var autoHorizonPortrait: Double { didSet { defaults.set(autoHorizonPortrait, forKey: Keys.autoHorizonPortrait) } }
     var autoHorizonLandscape: Double { didSet { defaults.set(autoHorizonLandscape, forKey: Keys.autoHorizonLandscape) } }
 
+    // MARK: LiDAR depth (iPhone Pro with LiDAR only; the section is hidden on other devices)
+    /// "off" (default) | "auto" (ARKit at ≤ 25 km/h) | "on" — see `LidarMode`. ARKit then replaces the normal camera.
+    var lidarMode: String { didSet { defaults.set(lidarMode, forKey: Keys.lidarMode) } }
+    /// Show the depth heat map ("scan view") right away when the LiDAR mode starts.
+    var lidarScanViewDefault: Bool { didSet { defaults.set(lidarScanViewDefault, forKey: Keys.lidarScanViewDefault) } }
+    /// Learn the monocular scale (LiDAR ÷ box-size distance) while LiDAR measures, and apply it (`MonocularScaleCalibrator`).
+    var lidarScaleLearning: Bool { didSet { defaults.set(lidarScaleLearning, forKey: Keys.lidarScaleLearning) } }
+    /// Learned monocular scales by `VehicleKind.rawValue`; also used in the normal camera mode.
+    var lidarScales: [String: Double] { didSet { defaults.set(lidarScales, forKey: Keys.lidarScales) } }
+
+    /// `lidarMode` as the core enum (unknown values → off).
+    var lidarModeValue: LidarMode { LidarMode(rawValue: lidarMode) ?? .off }
+
     // MARK: Navigation
     var voiceGuidanceEnabled: Bool { didSet { defaults.set(voiceGuidanceEnabled, forKey: Keys.voiceGuidanceEnabled) } }
     var avoidTolls: Bool { didSet { defaults.set(avoidTolls, forKey: Keys.avoidTolls) } }
@@ -140,6 +153,11 @@ final class AppSettings {
         autoHorizonPortrait = double(Keys.autoHorizonPortrait, 0)
         autoHorizonLandscape = double(Keys.autoHorizonLandscape, 0)
 
+        lidarMode = string(Keys.lidarMode, LidarMode.off.rawValue)
+        lidarScanViewDefault = bool(Keys.lidarScanViewDefault, false)
+        lidarScaleLearning = bool(Keys.lidarScaleLearning, true)
+        lidarScales = (defaults.dictionary(forKey: Keys.lidarScales) as? [String: Double]) ?? [:]
+
         voiceGuidanceEnabled = bool(Keys.voiceGuidanceEnabled, true)
         avoidTolls = bool(Keys.avoidTolls, false)
         avoidHighways = bool(Keys.avoidHighways, false)
@@ -219,6 +237,10 @@ final class AppSettings {
         static let autoHorizonEnabled = "rv.autoHorizonEnabled"
         static let autoHorizonPortrait = "rv.autoHorizonPortrait"
         static let autoHorizonLandscape = "rv.autoHorizonLandscape"
+        static let lidarMode = "rv.lidarMode"
+        static let lidarScanViewDefault = "rv.lidarScanViewDefault"
+        static let lidarScaleLearning = "rv.lidarScaleLearning"
+        static let lidarScales = "rv.lidarScales"
         static let voiceGuidanceEnabled = "rv.voiceGuidanceEnabled"
         static let avoidTolls = "rv.avoidTolls"
         static let avoidHighways = "rv.avoidHighways"

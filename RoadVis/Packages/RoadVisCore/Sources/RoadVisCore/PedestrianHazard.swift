@@ -23,9 +23,11 @@ public struct PedestrianHazard: Hashable, Sendable {
     public var onRoadway: Bool
     /// Moving laterally towards the own lane.
     public var approaching: Bool
+    /// Where `distanceMeters` comes from (camera estimate, or LiDAR / blend in LiDAR mode).
+    public var distanceSource: DistanceSource
 
     public init(trackID: Int, box: BBox, level: PedestrianHazardLevel, distanceMeters: Double?, inOwnLane: Bool,
-                onRoadway: Bool, approaching: Bool) {
+                onRoadway: Bool, approaching: Bool, distanceSource: DistanceSource = .camera) {
         self.trackID = trackID
         self.box = box
         self.level = level
@@ -33,6 +35,7 @@ public struct PedestrianHazard: Hashable, Sendable {
         self.inOwnLane = inOwnLane
         self.onRoadway = onRoadway
         self.approaching = approaching
+        self.distanceSource = distanceSource
     }
 }
 
@@ -49,14 +52,18 @@ public struct RoadStaffSighting: Hashable, Sendable {
     public var onRoadway: Bool
     /// Feet inside the own-lane corridor.
     public var inOwnLane: Bool
+    /// Where `distanceMeters` comes from (camera estimate, or LiDAR / blend in LiDAR mode).
+    public var distanceSource: DistanceSource
 
-    public init(trackID: Int, role: PersonRole, box: BBox, distanceMeters: Double?, onRoadway: Bool, inOwnLane: Bool) {
+    public init(trackID: Int, role: PersonRole, box: BBox, distanceMeters: Double?, onRoadway: Bool, inOwnLane: Bool,
+                distanceSource: DistanceSource = .camera) {
         self.trackID = trackID
         self.role = role
         self.box = box
         self.distanceMeters = distanceMeters
         self.onRoadway = onRoadway
         self.inOwnLane = inOwnLane
+        self.distanceSource = distanceSource
     }
 }
 
@@ -149,6 +156,11 @@ public final class PedestrianHazardDetector {
     public var bottomEdgeMargin: Double = 0.03
     /// Pedestrians estimated closer than this are ignored (≈ inside the car / under the bonnet).
     public var minDistance: Double = 2.0
+    /// Same for a LiDAR-measured (`TrackedObject.distanceSource` ≠ `.camera`) distance: the depth is a measurement,
+    /// so a person right in front of a short bonnet is kept.
+    public var minLidarDistance: Double = 0.8
+    /// Learned monocular correction for persons (`MonocularScaleCalibrator`), applied to the camera estimate.
+    public var monocularScale: Double = 1
 
     /// Per track: time, feet x (image), road-relative u (nil when the zone has no width at that row).
     private var history: [Int: [(t: TimeInterval, x: Double, u: Double?)]] = [:]
@@ -305,13 +317,25 @@ public final class PedestrianHazardDetector {
             let inLane = abs(footX - corridor.centerX) <= laneHalf
             let onRoad = inLane || outside <= edgeMargin
 
-            let distance = MonocularDistance.distance(realHeight: VehicleKind.person.typicalHeightMeters ?? 1.7,
+            // LiDAR mode: the fused distance of the track (LiDAR / blend); otherwise the monocular estimate.
+            let distance: Double?
+            let source: DistanceSource
+            if t.distanceSource.usesLidar, let fused = t.distanceMeters, fused.isFinite, fused > 0 {
+                distance = fused
+                source = t.distanceSource
+            } else {
+                let scale = monocularScale.isFinite && monocularScale > 0 ? monocularScale : 1
+                distance = MonocularDistance.distance(realHeight: VehicleKind.person.typicalHeightMeters ?? 1.7,
                                                       normalizedBoxHeight: t.box.height, geometry: geometry)
-            if let d = distance, d > maxDistance || d < minDistance { continue }
+                    .map { $0 * scale }
+                source = .camera
+            }
+            let nearest = source.usesLidar ? minLidarDistance : minDistance
+            if let d = distance, d > maxDistance || d < nearest { continue }
 
             if let role = t.personRole, role.isRoadStaff {
                 result.staff.append(RoadStaffSighting(trackID: t.id, role: role, box: t.box, distanceMeters: distance,
-                                                      onRoadway: onRoad, inOwnLane: inLane))
+                                                      onRoadway: onRoad, inOwnLane: inLane, distanceSource: source))
                 // The role is a vest-colour guess (4.6 % of 828 person crops WITHOUT a vest were called worker /
                 // officer in a single frame — measured on Roboflow-100 construction-safety crops, not road scenes).
                 // Suppressing a danger on that guess is the wrong failure direction: a person in the own lane, or
@@ -319,7 +343,8 @@ public final class PedestrianHazardDetector {
                 if inLane || (onRoad && approaching) {
                     result.hazards.append(PedestrianHazard(trackID: t.id, box: t.box, level: .danger,
                                                            distanceMeters: distance, inOwnLane: inLane,
-                                                           onRoadway: onRoad, approaching: approaching))
+                                                           onRoadway: onRoad, approaching: approaching,
+                                                           distanceSource: source))
                 }
                 continue
             }
@@ -338,7 +363,8 @@ public final class PedestrianHazardDetector {
             }
             guard let finalLevel = level else { continue }
             result.hazards.append(PedestrianHazard(trackID: t.id, box: t.box, level: finalLevel, distanceMeters: distance,
-                                                   inOwnLane: inLane, onRoadway: onRoad, approaching: approaching))
+                                                   inOwnLane: inLane, onRoadway: onRoad, approaching: approaching,
+                                                   distanceSource: source))
         }
         for id in history.keys where !seen.contains(id) { history[id] = nil }
         let coastedIDs = Set(tracks.filter { $0.kind == .person && $0.missed > 0 }.map(\.id))

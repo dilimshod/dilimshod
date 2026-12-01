@@ -31,7 +31,12 @@ struct CameraPiPView: View {
             Color.black
             if !pipeline.cameraPermissionDenied {
                 // Always mounted (no layer re-creation on screen switches); connected only while visible and live.
-                CameraPreviewView(session: pipeline.camera.session, isConnected: isLive)
+                // LiDAR mode: the ARKit session provides the picture.
+                if pipeline.isLidarActive, let lidar = pipeline.lidar {
+                    LidarPreviewView(source: lidar, isConnected: isLive)
+                } else {
+                    CameraPreviewView(session: pipeline.camera.session, isConnected: isLive)
+                }
             }
             if isLive {
                 PiPDetectionLayer(pipeline: pipeline)

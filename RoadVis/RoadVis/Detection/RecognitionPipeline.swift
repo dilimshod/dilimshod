@@ -20,6 +20,36 @@ import Observation
 @MainActor
 final class RecognitionPipeline {
     let camera: CameraService
+    /// LiDAR depth mode source (ARKit + `.sceneDepth`); nil on devices without LiDAR (the feature is hidden there).
+    @ObservationIgnored let lidar: LidarFrameSource?
+
+    /// Which device delivers the frames. ARKit owns the camera exclusively, so only one runs at a time.
+    enum FrameSource: String, Sendable {
+        /// `CameraService` (AVFoundation, 16:9, video stabilization).
+        case camera
+        /// `LidarFrameSource` (ARKit, 4:3, depth; no stabilization, more heat).
+        case lidar
+    }
+
+    /// Source in use (the camera screen shows the matching preview).
+    private(set) var activeSource: FrameSource = .camera
+    /// Scan view (depth heat map) on the camera screen; starts as `settings.lidarScanViewDefault` in LiDAR mode.
+    private(set) var isScanViewOn = false
+    /// Heat map of the latest LiDAR frame (only while the scan view is on in LiDAR mode).
+    private(set) var scanImage: LidarScanImage?
+    /// The ARKit session failed (message): the normal camera is used until the LiDAR setting changes.
+    private(set) var lidarError: String?
+    /// Monocular distance scales in effect by kind (learned with LiDAR or persisted), for Settings.
+    private(set) var monocularScales: [VehicleKind: Double] = [:]
+    /// Horizontal field of view of the frames in use, degrees (ARKit's 4:3 format differs from the 16:9 camera).
+    private(set) var horizontalFieldOfView: Double = CameraService.fallbackFieldOfView
+
+    /// The device has a LiDAR scanner (iPhone Pro / iPad Pro).
+    var isLidarAvailable: Bool { lidar != nil }
+    /// Frames come from ARKit with depth.
+    var isLidarActive: Bool { activeSource == .lidar }
+    /// True while either source may still hold the back camera (the QR scanner waits for false).
+    var isHoldingCamera: Bool { camera.isRunning || (lidar?.isHoldingCamera ?? false) }
 
     /// Visible tracks (confirmed and tentative) for the overlay. A confirmed track missed on the latest frame is kept
     /// for `trackHoldSeconds` (with `missed ≥ 1`) so boxes do not flicker on single missed detections.
@@ -167,6 +197,15 @@ final class RecognitionPipeline {
     @ObservationIgnored private var lastLeadUptime: TimeInterval = -.infinity
     @ObservationIgnored private var lastPedestrianUptime: TimeInterval = -.infinity
     @ObservationIgnored private var lastRoadStaffUptime: TimeInterval = -.infinity
+    /// "Auto" LiDAR mode: speed hysteresis (≤ 25 km/h → ARKit, 5 s above 30 km/h → camera).
+    @ObservationIgnored private var lidarSwitch = LidarAutoSwitch()
+    /// True while a source switch waits for the previous source to release the camera.
+    @ObservationIgnored private var isSwitchingSource = false
+    @ObservationIgnored private var sourceTask: Task<Void, Never>?
+    @ObservationIgnored private var lastSourceCheckUptime: TimeInterval = -.infinity
+    @ObservationIgnored private var lastLidarMode: String = ""
+    /// Bumped by `resetMonocularScales()`; worker outputs of an older epoch do not write the scales back.
+    @ObservationIgnored private var calibrationEpoch = 0
 
     /// How long a confirmed track missed by the detector stays on screen, seconds.
     static let trackHoldSeconds: TimeInterval = 0.3
@@ -183,6 +222,8 @@ final class RecognitionPipeline {
         let camera = CameraService()
         self.camera = camera
         self.worker = RecognitionWorker(camera: camera)
+        let lidarSource: LidarFrameSource? = LidarFrameSource.isSupported ? LidarFrameSource() : nil
+        self.lidar = lidarSource
 
         worker.outputHandler = { [weak self] output in
             DispatchQueue.main.async { [weak self] in
@@ -217,16 +258,38 @@ final class RecognitionPipeline {
         camera.stateHandler = { [weak self] running, interrupted in
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
-                    self?.applyCameraState(running: running, interrupted: interrupted)
+                    self?.applyCameraState(running: running, interrupted: interrupted, source: .camera)
                 }
             }
         }
         worker.attach(to: camera)
+        if let lidarSource {
+            lidarSource.stateHandler = { [weak self] running, interrupted in
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated {
+                        self?.applyCameraState(running: running, interrupted: interrupted, source: .lidar)
+                    }
+                }
+            }
+            lidarSource.errorHandler = { [weak self] message in
+                DispatchQueue.main.async { [weak self] in
+                    MainActor.assumeIsolated {
+                        self?.lidarDidFail(message)
+                    }
+                }
+            }
+            worker.attach(toLidar: lidarSource)
+        }
+        lastLidarMode = settings.lidarMode
+        isScanViewOn = settings.lidarScanViewDefault
+        worker.setPersistedScales(MonocularScaleCalibrator.decode(settings.lidarScales))
         pushSettings()
         pushLocation()
         location.addListener { [weak self] _ in
             guard let self else { return }
             self.pushLocation()
+            // "Auto" LiDAR mode follows the own speed (with hysteresis).
+            self.refreshSource()
             // Keeps the recommended gap current without camera frames (no model, camera paused); while frames flow
             // the next frame picks up the new speed, so observable updates stay ≤ 15 Hz.
             if ProcessInfo.processInfo.systemUptime - self.lastFrameRefreshUptime > 0.5 {
@@ -259,7 +322,7 @@ final class RecognitionPipeline {
         switch CameraService.authorizationStatus {
         case .authorized:
             cameraPermissionDenied = false
-            startCamera()
+            startActiveSource()
         case .notDetermined:
             guard !isRequestingPermission else { return }
             isRequestingPermission = true
@@ -269,7 +332,7 @@ final class RecognitionPipeline {
                 self.isRequestingPermission = false
                 self.cameraPermissionDenied = !granted
                 if granted && self.wantsRunning {
-                    self.startCamera()
+                    self.startActiveSource()
                 }
             }
         case .denied, .restricted:
@@ -282,8 +345,12 @@ final class RecognitionPipeline {
     /// Stops the camera and clears the visible objects (unique counters and an active recording are kept).
     func stop() {
         wantsRunning = false
+        sourceTask?.cancel()
+        sourceTask = nil
+        isSwitchingSource = false
         worker.setActive(false)
         camera.stop()
+        lidar?.stop()
         generation += 1
         worker.setGeneration(generation)
         clearVisibleState()
@@ -302,6 +369,11 @@ final class RecognitionPipeline {
         pushSettings()
         pushLocation()
         worker.setActive(wantsProcessing)
+        if activeSource == .lidar, let lidar {
+            // `run` resets tracking, so it is called only when the session is not running yet.
+            if !lidar.isRunning { lidar.start() }
+            return
+        }
         camera.start { [weak self] error in
             let message = error?.localizedDescription
             DispatchQueue.main.async { [weak self] in
@@ -316,10 +388,133 @@ final class RecognitionPipeline {
         if let errorMessage {
             cameraError = errorMessage
             worker.setActive(false)
-        } else if !wantsRunning {
-            // stop() was called while the session was starting.
+        } else if !wantsRunning || activeSource != .camera {
+            // stop() was called (or the LiDAR source took over) while the session was starting.
             camera.stop()
         }
+    }
+
+    // MARK: - Frame source (camera ↔ LiDAR)
+
+    /// Starts the source the LiDAR setting asks for; switches first when it is not the active one.
+    private func startActiveSource() {
+        let desired = desiredSource()
+        if desired != activeSource {
+            switchSource(to: desired)
+        } else if !isSwitchingSource {
+            startCamera()
+        }
+        // While switching, the switch task starts the source (with the current `wantsProcessing`).
+    }
+
+    /// Camera or LiDAR for the current setting / speed (always the camera without LiDAR or after a LiDAR failure).
+    private func desiredSource() -> FrameSource {
+        guard lidar != nil, lidarError == nil else {
+            lidarSwitch.reset()
+            return .camera
+        }
+        // ARKit + LiDAR heats the phone more than the normal camera: never at critical thermal state.
+        if ProcessInfo.processInfo.thermalState == .critical { return .camera }
+        let useLidar = lidarSwitch.update(mode: settings.lidarModeValue, speedKmh: location.speedKmh,
+                                          now: ProcessInfo.processInfo.systemUptime)
+        return useLidar ? .lidar : .camera
+    }
+
+    /// Re-evaluates the source (speed in "auto", setting changes) and switches when needed.
+    private func refreshSource() {
+        let desired = desiredSource()
+        if desired != activeSource {
+            switchSource(to: desired)
+        }
+    }
+
+    /// Stops the active source, drops tracks and in-flight outputs, and starts `target` once the previous source has
+    /// released the camera (ARKit and AVFoundation cannot use it at the same time). Safe to call repeatedly: a newer
+    /// switch cancels the pending start of an older one.
+    private func switchSource(to target: FrameSource) {
+        let previous = activeSource
+        guard target != previous else { return }
+        activeSource = target
+        sourceTask?.cancel()
+        sourceTask = nil
+        worker.setActive(false)
+        generation += 1
+        worker.setGeneration(generation)
+        clearVisibleState()
+        if scanImage != nil { scanImage = nil }
+        if target == .lidar { isScanViewOn = settings.lidarScanViewDefault }
+        if isRunning { isRunning = false }
+        if isCameraInterrupted { isCameraInterrupted = false }
+        switch previous {
+        case .camera: camera.stop()
+        case .lidar: lidar?.stop()
+        }
+        pushSettings()
+        guard wantsRunning else {
+            isSwitchingSource = false
+            return
+        }
+        isSwitchingSource = true
+        sourceTask = Task { [weak self] in
+            // A camera start may still be queued: give the stop a moment before polling.
+            try? await Task.sleep(for: .milliseconds(300))
+            for _ in 0..<30 {
+                guard let self, !Task.isCancelled else { return }
+                if !self.isHolding(previous) { break }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            guard let self, !Task.isCancelled else { return }
+            self.isSwitchingSource = false
+            self.sourceTask = nil
+            guard self.wantsRunning, self.activeSource == target else { return }
+            self.startCamera()
+        }
+    }
+
+    private func isHolding(_ source: FrameSource) -> Bool {
+        switch source {
+        case .camera: return camera.isRunning
+        case .lidar: return lidar?.isHoldingCamera ?? false
+        }
+    }
+
+    /// The ARKit session failed: show why and continue with the normal camera.
+    private func lidarDidFail(_ message: String) {
+        lidarError = message
+        if activeSource == .lidar {
+            switchSource(to: .camera)
+        }
+    }
+
+    /// Shows / hides the depth heat map (camera screen toggle, LiDAR mode only).
+    func setScanView(_ on: Bool) {
+        guard isScanViewOn != on else { return }
+        isScanViewOn = on
+        if !on, scanImage != nil { scanImage = nil }
+        pushSettings()
+    }
+
+    /// Forgets the learned monocular scales (Settings → LiDAR → reset).
+    func resetMonocularScales() {
+        calibrationEpoch += 1
+        worker.resetCalibration(epoch: calibrationEpoch)
+        settings.lidarScales = [:]
+        monocularScales = [:]
+    }
+
+    /// Publishes / persists the scales of a worker output when they changed noticeably.
+    private func applyScales(_ output: RecognitionWorker.Output) {
+        guard output.calibrationEpoch == calibrationEpoch else { return }
+        let scales = output.monocularScales
+        guard Self.scalesDiffer(scales, monocularScales) else { return }
+        monocularScales = scales
+        settings.lidarScales = MonocularScaleCalibrator.encode(scales)
+    }
+
+    private static func scalesDiffer(_ a: [VehicleKind: Double], _ b: [VehicleKind: Double]) -> Bool {
+        guard Set(a.keys) == Set(b.keys) else { return true }
+        for (kind, value) in a where abs(value - (b[kind] ?? 0)) > 0.005 { return true }
+        return false
     }
 
     // MARK: - Continuous learning
@@ -442,6 +637,12 @@ final class RecognitionPipeline {
         if abs(fps - output.fps) >= 0.5 { fps = output.fps }
         if abs(inferenceMs - output.inferenceMs) >= 1 { inferenceMs = output.inferenceMs }
         if frameSize != output.frameSize { frameSize = output.frameSize }
+        if abs(horizontalFieldOfView - output.horizontalFieldOfView) > 0.1 {
+            horizontalFieldOfView = output.horizontalFieldOfView
+        }
+        let scan: LidarScanImage? = isScanViewOn && activeSource == .lidar ? output.scanImage : nil
+        if scanImage !== scan { scanImage = scan }
+        applyScales(output)
         if abs(corridorCenterX - output.corridor.centerX) >= 0.003 { corridorCenterX = output.corridor.centerX }
         if horizonInUse != output.horizonY { horizonInUse = output.horizonY }
         // Remember the measured horizon for the next start (per frame orientation; 0 = none stored).
@@ -481,6 +682,11 @@ final class RecognitionPipeline {
         if roadwayZone != output.roadwayZone { roadwayZone = output.roadwayZone }
         refreshFollowingDistance(fromFrame: true)
         updateDriverAssist(output, now: now)
+        // "Auto" LiDAR mode: also re-checked about once a second while frames flow (GPS updates may pause).
+        if now - lastSourceCheckUptime >= 1 {
+            lastSourceCheckUptime = now
+            refreshSource()
+        }
     }
 
     /// Lane departure, coaching cues and camera-based driving events for one processed frame.
@@ -519,7 +725,7 @@ final class RecognitionPipeline {
             onAssistFrame(DriverAssistFrame(coach: coach, confirmedStopSignIDs: stopIDs))
         }
 
-        let geometry = CameraGeometry(horizontalFOVDegrees: camera.horizontalFieldOfView,
+        let geometry = CameraGeometry(horizontalFOVDegrees: horizontalFieldOfView,
                                       imageWidth: Double(frameSize.width), imageHeight: Double(frameSize.height))
         let input = CameraEventInput(timestamp: now, date: Date(), speedKmh: speed, coordinate: location.coordinate,
                                      assessment: assessment, hasLead: leadVehicle != nil,
@@ -565,7 +771,9 @@ final class RecognitionPipeline {
         if makeClassifierStatus != statuses.makeClassifier { makeClassifierStatus = statuses.makeClassifier }
     }
 
-    private func applyCameraState(running: Bool, interrupted: Bool) {
+    private func applyCameraState(running: Bool, interrupted: Bool, source: FrameSource) {
+        // The source that is being stopped / not in use reports too: ignore it.
+        guard source == activeSource else { return }
         if isRunning != running { isRunning = running }
         if isCameraInterrupted != interrupted { isCameraInterrupted = interrupted }
         if !running || interrupted {
@@ -671,7 +879,11 @@ final class RecognitionPipeline {
         camera.setStabilization(CameraService.StabilizationLevel(setting: settings.videoStabilization))
         let lanes = assist.laneDetectionNeeded
         let pedestrians = assist.pedestrianWarningsEnabled
+        let scanView = isScanViewOn && activeSource == .lidar
+        let scaleLearning = settings.lidarScaleLearning
         worker.update { inputs in
+            inputs.lidarScanViewEnabled = scanView
+            inputs.lidarScaleLearning = scaleLearning
             inputs.laneDetectionEnabled = lanes
             inputs.pedestrianWarningsEnabled = pedestrians
             inputs.detection = options
@@ -707,9 +919,18 @@ final class RecognitionPipeline {
             _ = assist.laneDepartureEnabled
             _ = assist.showLaneOverlay
             _ = assist.pedestrianWarningsEnabled
+            _ = settings.lidarMode
+            _ = settings.lidarScaleLearning
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                if self.settings.lidarMode != self.lastLidarMode {
+                    // A new LiDAR setting gets a fresh start (also after an ARKit failure).
+                    self.lastLidarMode = self.settings.lidarMode
+                    self.lidarError = nil
+                    self.lidarSwitch.reset()
+                }
+                self.refreshSource()
                 self.pushSettings()
                 self.refreshFollowingDistance(fromFrame: false)
                 self.observeSettings()

@@ -14,7 +14,7 @@ struct PedestrianHazardBanner: View {
 
     private var distanceText: String? {
         guard let d = hazard.distanceMeters, d.isFinite, d > 0 else { return nil }
-        return "≈ " + RVFormat.gapMeters(d)
+        return LidarDistanceText.gap(d, source: hazard.distanceSource)
     }
 
     var body: some View {
@@ -26,6 +26,9 @@ struct PedestrianHazardBanner: View {
                 .font(RVTheme.font(15, weight: .heavy))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
+            if hazard.distanceSource.usesLidar, distanceText != nil {
+                LidarBadge(source: hazard.distanceSource, fontSize: 9)
+            }
             if let distanceText {
                 Text(distanceText)
                     .font(RVTheme.font(13, weight: .bold))

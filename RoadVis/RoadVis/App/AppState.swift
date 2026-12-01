@@ -159,8 +159,8 @@ final class AppState {
         switchTo(mode == .camera ? .navigator : .camera)
     }
 
-    /// Hands the back camera to another capture session (the QR scanner): the recognition session is stopped until
-    /// the matching `resumeRecognitionCamera()`. Calls nest.
+    /// Hands the back camera to another capture session (the QR scanner): the recognition session — camera or ARKit
+    /// (LiDAR mode) — is stopped until the matching `resumeRecognitionCamera()`. Calls nest.
     func suspendRecognitionCamera() {
         cameraSuspensions += 1
         updateCameraForMode()
@@ -174,8 +174,9 @@ final class AppState {
         updateCameraForMode()
     }
 
-    /// True while the recognition capture session is still running (the scanner waits for it to stop).
-    var isRecognitionCameraRunning: Bool { recognition.camera.isRunning }
+    /// True while the recognition camera — the AVFoundation session or, in the LiDAR mode, the ARKit session — may
+    /// still hold the back camera (the scanner waits for it to stop).
+    var isRecognitionCameraRunning: Bool { recognition.isHoldingCamera }
 
     /// Recognition runs in camera mode, and in navigator mode when the picture-in-picture window is enabled.
     /// In the navigator without the camera window the capture session is kept warm (running, detector paused) for

@@ -311,8 +311,10 @@ public struct LeadVehicle: Hashable, Sendable {
     public var cameraDistanceMeters: Double = 0
     /// Rate of change of the gap, km/h (positive = pulling away), nil until enough samples.
     public var relativeSpeedKmh: Double?
-    /// Which cues were used: "ширина+высота", "ширина", "высота".
+    /// Which cues were used: "ширина+высота", "ширина", "высота"; "LiDAR" / "LiDAR+…" when depth was used.
     public var method: String
+    /// Where `cameraDistanceMeters` comes from: monocular box size (≈), LiDAR, or a blend of both.
+    public var distanceSource: DistanceSource = .camera
 }
 
 /// Selects the lead vehicle — the vehicle directly AHEAD in the own lane, not one in the adjacent lane — and estimates
@@ -355,6 +357,17 @@ public final class LeadVehicleTracker {
     /// Distance from the camera to the own front bumper (bonnet length + mount offset), metres. The camera on the
     /// windscreen sees the lead from ~2 m behind the bumper, so the reported gap subtracts this.
     public var cameraToBumperMeters: Double = 0
+    /// LiDAR mode: depth is available on this frame (even when no box has a valid LiDAR distance). While true, the
+    /// lead's camera estimate is fused with `lidarDistances` (`LidarFusion`: LiDAR ≤ 4.5 m, blend to 6 m, 5-frame
+    /// median); false (normal camera mode) leaves the monocular path exactly as before.
+    public var lidarActive: Bool = false
+    /// LiDAR distances (camera → nearest surface, metres) of this frame by track ID (`LidarDepthSampler`).
+    public var lidarDistances: [Int: Double] = [:]
+    /// Learned monocular correction (LiDAR ÷ monocular) per kind, see `MonocularScaleCalibrator`; missing = 1.
+    public var monocularScale: [VehicleKind: Double] = [:]
+    private let fusion = LidarFusion()
+    /// Source of the current smoothed distance.
+    private var lastSource: DistanceSource = .camera
     private var currentID: Int?
     /// Class of the current lead: the distance cue uses typical sizes per class, so a class-vote flip
     /// (truck ↔ car on one track) restarts the smoothing instead of being read as a closing speed.
@@ -390,6 +403,8 @@ public final class LeadVehicleTracker {
         lastBox = nil
         lastMethod = nil
         lastRelativeSpeedKmh = nil
+        fusion.reset()
+        lastSource = .camera
     }
 
     /// Raw (unsmoothed) distance for a box, or nil when no cue is usable.
@@ -439,14 +454,17 @@ public final class LeadVehicleTracker {
             let gap = max(0.2, value - max(0, cameraToBumperMeters))
             return LeadVehicle(trackID: lead.id, kind: lead.kind, box: lead.box, distanceMeters: gap,
                                cameraDistanceMeters: value, relativeSpeedKmh: lastRelativeSpeedKmh,
-                               method: lastMethod ?? "")
+                               method: lastMethod ?? "", distanceSource: lastSource)
         }
-        guard let lead = chosen, let (raw, method) = Self.rawDistance(for: lead.kind, box: lead.box, geometry: geometry),
-              raw.isFinite, raw > 0.3, raw < 150 else {
+        guard let lead = chosen, let measured = measuredDistance(for: lead, geometry: geometry, timestamp: timestamp),
+              measured.meters.isFinite, measured.meters > (measured.source == .camera ? 0.3 : 0.15),
+              measured.meters < 150 else {
             if lostSince == nil { lostSince = timestamp }
             if let since = lostSince, timestamp - since > 0.8 { reset() }
             return nil
         }
+        let raw = measured.meters
+        let method = measured.method
         lostSince = nil
         if lead.id != currentID || lead.kind != currentKind {
             // Same vehicle under a new track ID (the old track was lost and the detector re-found the car where it
@@ -459,9 +477,18 @@ public final class LeadVehicleTracker {
                 samples.removeAll()
             }
         }
+        // Switching between the camera estimate and LiDAR with a big jump (the 5 m vs 1.8 m case): start from the
+        // new measurement instead of gliding, and drop the closing-speed samples (they would read the jump as speed).
+        if let previous = smoothed, measured.source.usesLidar != lastSource.usesLidar,
+           abs(raw - previous) > 0.25 * previous {
+            smoothed = nil
+            samples.removeAll()
+        }
+        lastSource = measured.source
         lastBox = lead.box
         lastMethod = method
-        let alpha = 0.35
+        // LiDAR values are already median-filtered (`LidarFusion`) and far less noisy: follow them faster.
+        let alpha = measured.source.usesLidar ? 0.6 : 0.35
         let value = smoothed.map { $0 + alpha * (raw - $0) } ?? raw
         smoothed = value
         samples.append((timestamp, value))
@@ -485,7 +512,31 @@ public final class LeadVehicleTracker {
         lastRelativeSpeedKmh = rel
         let gap = max(0.2, value - max(0, cameraToBumperMeters))
         return LeadVehicle(trackID: lead.id, kind: lead.kind, box: lead.box, distanceMeters: gap,
-                           cameraDistanceMeters: value, relativeSpeedKmh: rel, method: method)
+                           cameraDistanceMeters: value, relativeSpeedKmh: rel, method: method,
+                           distanceSource: measured.source)
+    }
+
+    /// Camera → lead distance of this frame: the monocular estimate (× the learned scale of the kind), fused with the
+    /// LiDAR distance while `lidarActive`. nil when neither is available.
+    func measuredDistance(for lead: TrackedObject, geometry: CameraGeometry,
+                          timestamp: TimeInterval) -> (meters: Double, method: String, source: DistanceSource)? {
+        let monocular = Self.rawDistance(for: lead.kind, box: lead.box, geometry: geometry)
+        let scale = monocularScale[lead.kind].flatMap { $0.isFinite && $0 > 0 ? $0 : nil } ?? 1
+        let camera: Double? = monocular.map { $0.0 * scale }
+        let cameraMethod = monocular?.1 ?? ""
+        guard lidarActive else {
+            fusion.reset()
+            return camera.map { ($0, cameraMethod, DistanceSource.camera) }
+        }
+        guard let fused = fusion.fuse(trackID: lead.id, cameraMeters: camera, lidarMeters: lidarDistances[lead.id],
+                                      timestamp: timestamp) else { return nil }
+        let method: String
+        switch fused.source {
+        case .lidar: method = "LiDAR"
+        case .blend: method = cameraMethod.isEmpty ? "LiDAR" : "LiDAR+" + cameraMethod
+        case .camera: method = cameraMethod
+        }
+        return (fused.meters, method, fused.source)
     }
 }
 

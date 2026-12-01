@@ -31,13 +31,16 @@ struct RecognitionStatusView: View {
                     LabeledContent(L("recStatus.processing"), value: pipeline.isRunning ? L("recStatus.fps", Int(pipeline.fps.rounded())) : "—")
                     LabeledContent(L("recStatus.inference"), value: pipeline.isRunning ? L("recStatus.ms", Int(pipeline.inferenceMs.rounded())) : "—")
                     LabeledContent(L("recStatus.frame"), value: "\(Int(pipeline.frameSize.width)) × \(Int(pipeline.frameSize.height))")
-                    LabeledContent(L("recStatus.fov"), value: "\(Int(pipeline.camera.horizontalFieldOfView.rounded()))°")
+                    LabeledContent(L("recStatus.fov"), value: "\(Int(pipeline.horizontalFieldOfView.rounded()))°")
                     LabeledContent(L("recStatus.frames"), value: "\(pipeline.processedFrames)")
                 }
                 .monospacedDigit()
 
                 Section(L("common.camera")) {
                     Label(cameraStateText, systemImage: cameraStateSymbol)
+                    if pipeline.isLidarActive {
+                        Label(L("lidar.status.active"), systemImage: "dot.radiowaves.left.and.right")
+                    }
                     if pipeline.isRecording, let started = pipeline.recordingStartedAt {
                         Label(L("recStatus.recordingSince", RVFormat.clock(started)), systemImage: "record.circle")
                             .foregroundStyle(.red)
