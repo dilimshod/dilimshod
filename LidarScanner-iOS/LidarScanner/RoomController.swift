@@ -1,3 +1,4 @@
+import simd
 import RoomPlan
 import SwiftUI
 

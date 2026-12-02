@@ -1,3 +1,4 @@
+import simd
 import RealityKit
 import SceneKit
 import SwiftUI

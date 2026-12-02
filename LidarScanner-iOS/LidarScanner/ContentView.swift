@@ -1,3 +1,4 @@
+import simd
 import SwiftUI
 import ARKit
 

@@ -1,3 +1,4 @@
+import simd
 import Foundation
 
 enum ScanMode: String, CaseIterable, Identifiable {

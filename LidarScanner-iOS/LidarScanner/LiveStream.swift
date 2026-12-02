@@ -1,3 +1,4 @@
+import simd
 import ARKit
 import Network
 import UIKit

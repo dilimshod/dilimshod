@@ -1,3 +1,4 @@
+import simd
 import QuickLook
 import SceneKit
 import SwiftUI
