@@ -1,0 +1,311 @@
+<title>LiDAR сканер iPhone</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;600;700;800&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE everyday-technical: a product demo of a real phone tool
+   IDEA the iPhone camera app with LiDAR modes in its mode strip, each mode a different sensor reading of the same world
+   PICTURE a large iPhone running a live simulated scan (point cloud, mesh, RoomPlan, depth, object, measure, road)
+   COLOUR light: white ground, black ink, laser orange accent; phone screen always dark with turbo / class colours
+   TYPE Schibsted Grotesk display + Inter / system UI inside the phone
+   LAYOUT laptop: phone left, mode list + spec sheet right, comparison table below; phone: title, phone, modes */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121212);--ink:light-dark(#111,#f1f1ef);--mute:light-dark(#5d5d5a,#a9a9a4);--line:light-dark(#e3e3df,#2c2c2a);--panel:light-dark(#f5f5f2,#1b1b1a);--acc:#ff4a1c;--accInk:light-dark(#c8320c,#ff7a54)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Inter",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.in{max-width:1240px;margin:0 auto}
+h1{font:800 clamp(32px,4.4vw,52px)/1.05 "Schibsted Grotesk",sans-serif;letter-spacing:-.02em;margin:0 0 10px;max-width:16ch}
+h2{font:700 26px/1.15 "Schibsted Grotesk",sans-serif;letter-spacing:-.01em;margin:0 0 14px}
+.lead{color:var(--mute);max-width:62ch;margin:0}
+.top{display:grid;gap:clamp(24px,4vw,56px);margin-top:28px}
+@media(min-width:900px){.top{grid-template-columns:minmax(0,400px) minmax(0,1fr);align-items:start}}
+.phone{width:min(390px,100%);margin:0 auto;aspect-ratio:9/19.3;background:#0b0b0b;border-radius:58px;padding:11px;box-shadow:0 0 0 2px #3a3a3c inset,0 0 0 1px #000,0 20px 40px -24px rgba(0,0,0,.5);position:relative}
+.scr{position:relative;width:100%;height:100%;border-radius:47px;overflow:hidden;background:#000;color:#fff;font:13px/1.3 -apple-system,"SF Pro Text","Inter",sans-serif}
+.scr canvas{position:absolute;inset:0;width:100%;height:100%}
+.island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:31%;height:30px;background:#000;border-radius:20px;z-index:3}
+.sb{position:absolute;top:0;left:0;right:0;height:52px;display:flex;justify-content:space-between;align-items:center;padding:6px 28px 0 34px;font-weight:600;font-size:15px;z-index:2}
+.sb i{display:inline-block;width:24px;height:11px;border:1.5px solid #fff;border-radius:3px;position:relative;vertical-align:-1px;margin-left:5px}
+.sb i::after{content:"";position:absolute;inset:1.5px;right:5px;background:#fff;border-radius:1px}
+.chip{position:absolute;top:58px;left:50%;transform:translateX(-50%);background:rgba(20,20,20,.72);backdrop-filter:blur(8px);border-radius:16px;padding:5px 12px;font-size:12px;font-weight:600;white-space:nowrap;display:flex;gap:7px;align-items:center;z-index:2}
+.chip b{width:7px;height:7px;border-radius:50%;background:#ff3b30}
+.chip.paused b{background:#8e8e93}
+.coach{position:absolute;left:16px;right:16px;bottom:178px;text-align:center;font-size:13px;font-weight:500;text-shadow:0 1px 3px #000;z-index:2}
+.stats{position:absolute;left:14px;right:14px;bottom:146px;display:flex;justify-content:center;gap:6px;flex-wrap:wrap;z-index:2}
+.stats span{background:rgba(20,20,20,.72);border-radius:9px;padding:4px 8px;font-size:11.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.strip{position:absolute;left:0;right:0;bottom:104px;display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;padding:6px 45%;scrollbar-width:none;z-index:2}
+.strip::-webkit-scrollbar{display:none}
+.strip button{all:unset;cursor:pointer;scroll-snap-align:center;font-size:12.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:rgba(255,255,255,.75);white-space:nowrap;padding:4px 0}
+.strip button[aria-pressed=true]{color:#ffd60a}
+.ctl{position:absolute;left:0;right:0;bottom:22px;height:76px;display:flex;justify-content:space-around;align-items:center;z-index:2}
+.ctl button{all:unset;cursor:pointer;width:46px;height:46px;border-radius:50%;background:rgba(40,40,40,.8);display:grid;place-items:center}
+.ctl button:focus-visible,.strip button:focus-visible,.modes button:focus-visible{outline:2px solid #ffd60a;outline-offset:3px}
+.ctl .rec{width:70px;height:70px;background:none;border:4px solid #fff;box-sizing:border-box}
+.ctl .rec::after{content:"";width:54px;height:54px;border-radius:50%;background:#ff3b30;transition:all .2s}
+.ctl .rec.on::after{width:26px;height:26px;border-radius:6px}
+.ctl svg{width:22px;height:22px;fill:none;stroke:#fff;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.toast{position:absolute;left:50%;top:92px;transform:translateX(-50%);background:#1c1c1e;border-radius:12px;padding:8px 14px;font-size:12px;opacity:0;transition:opacity .25s;white-space:nowrap;z-index:4}
+.toast.show{opacity:1}
+.modes{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:8px;margin:0 0 22px;padding:0;list-style:none}
+.modes button{all:unset;box-sizing:border-box;cursor:pointer;display:block;width:100%;padding:11px 13px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.modes button:hover{border-color:var(--mute)}
+.modes button[aria-pressed=true]{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc) inset}
+.modes b{display:block;font:700 16px/1.2 "Schibsted Grotesk",sans-serif}
+.modes small{display:block;color:var(--mute);font-size:13px;line-height:1.35;margin-top:3px}
+.tag{font:600 11px/1 "Inter",sans-serif;color:var(--accInk);margin-left:6px;vertical-align:2px}
+.spec{background:var(--panel);border-radius:16px;padding:clamp(18px,2.4vw,28px)}
+.spec h3{font:800 32px/1.05 "Schibsted Grotesk",sans-serif;letter-spacing:-.02em;margin:0 0 8px}
+.spec p{margin:0 0 18px;max-width:60ch}
+dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:9px 20px;margin:0}
+dt{color:var(--mute);font-size:14px}
+dd{margin:0;font-size:15px}
+@media(max-width:520px){dl{grid-template-columns:minmax(0,1fr)}dt{margin-top:6px}}
+.legend{margin-top:18px;display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mute)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-weight:600;color:var(--mute);font-size:13px;border-bottom:1px solid var(--ink);padding:8px 10px 8px 0}
+td{border-bottom:1px solid var(--line);padding:10px 10px 10px 0;vertical-align:top}
+td:first-child{font-weight:700;font-family:"Schibsted Grotesk",sans-serif;white-space:nowrap}
+.note{color:var(--mute);font-size:13px;margin-top:16px;max-width:80ch}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0;text-align:right}.stack td::before{content:attr(data-l);color:var(--mute);font-weight:400;text-align:left;font-family:"Inter",sans-serif}}
+@media(prefers-reduced-motion:reduce){.ctl .rec::after{transition:none}}
+</style>
+
+<section class="band"><div class="in">
+<h1>LiDAR-сканер iPhone: семь режимов съёмки</h1>
+<p class="lead">Интерфейс сканера с живой симуляцией: один и тот же датчик глубины даёт облако точек, сетку, план комнаты, 3D-объект, карту глубины, обмер или карту дефектов покрытия. Переключайте режимы в ленте на экране или в списке справа.</p>
+
+<div class="top">
+ <div class="phone" aria-label="Экран iPhone со сканером">
+  <div class="scr" id="scr">
+   <canvas id="cv"></canvas>
+   <div class="island"></div>
+   <div class="sb"><span>9:41</span><span>5G <i></i></span></div>
+   <div class="chip" id="chip"><b></b><span id="chipT">LiDAR · Облако</span></div>
+   <div class="toast" id="toast"></div>
+   <div class="coach" id="coach"></div>
+   <div class="stats" id="stats"></div>
+   <div class="strip" id="strip" role="tablist" aria-label="Режим сканера"></div>
+   <div class="ctl">
+    <button id="reset" aria-label="Сбросить скан"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg></button>
+    <button id="rec" class="rec on" aria-label="Пауза / запись"></button>
+    <button id="exp" aria-label="Экспорт"><svg viewBox="0 0 24 24"><path d="M12 3v12"/><path d="M7 8l5-5 5 5"/><path d="M5 14v6h14v-6"/></svg></button>
+   </div>
+  </div>
+ </div>
+
+ <div>
+  <ul class="modes" id="modes"></ul>
+  <div class="spec" id="spec"></div>
+ </div>
+</div>
+</div></section>
+
+<section class="band" style="padding-top:0"><div class="in">
+<h2>Сравнение режимов</h2>
+<div class="scroll"><table class="stack"><thead><tr><th>Режим</th><th>Результат</th><th>Экспорт</th><th>Основа в iOS</th></tr></thead><tbody id="tb"></tbody></table></div>
+<p class="note">Симуляция интерфейса: сцены, количество точек и размеры дефектов на экране смоделированы в браузере, а не получены с устройства. Дальность сканера LiDAR до 5 м указана по данным Apple; LiDAR есть в iPhone Pro / Pro Max (с 12 Pro) и iPad Pro. Режим «Дорога» — концепт для диагностики покрытий, не стандартная функция iOS.</p>
+</div></section>
+
+<script>
+{
+const MODES=[
+ {id:'cloud',n:'Облако',full:'Облако точек',one:'Точки XYZ + цвет, накопление при обходе',scene:'room',
+  d:'Каждый пиксель карты глубины переводится в 3D-точку и окрашивается цветом с камеры. Точки накапливаются, пока вы обходите пространство; всё дальше ~5 м не фиксируется.',
+  data:'XYZ + RGB, сотни тысяч точек за обход',exp:'PLY, LAS, E57, XYZ',api:'ARKit sceneDepth + накопление (Polycam, 3d Scanner App, SiteScape)',use:'Обмерные чертежи, фиксация обстановки, инфраструктура',coach:'Медленно ведите iPhone вдоль стен'},
+ {id:'mesh',n:'Сетка',full:'Сетка с классификацией',one:'Треугольники, размеченные по типу поверхности',scene:'room',
+  d:'ARKit строит треугольную сетку окружения и классифицирует грани: пол, стена, стол, сиденье, дверь, окно. Сетка легче облака и сразу пригодна для AR и физики.',
+  data:'Меш-якоря: вершины, нормали, классы граней',exp:'OBJ, USDZ, GLB',api:'ARWorldTrackingConfiguration · sceneReconstruction = .meshWithClassification',use:'AR-размещение, поиск препятствий, эскиз BIM',coach:'Захватите пол и все стены',legend:'mesh'},
+ {id:'room',n:'Комната',full:'План комнаты (RoomPlan)',one:'Стены, проёмы, мебель с размерами',scene:'room',
+  d:'RoomPlan распознаёт стены, двери, окна и мебель и собирает параметрическую модель помещения: каждый элемент — прямоугольник или короб с точными размерами.',
+  data:'CapturedRoom: стены, проёмы, объекты с габаритами',exp:'USDZ, JSON с размерами',api:'RoomPlan · RoomCaptureSession (iOS 16+)',use:'Планы аудиторий, инвентаризация, ремонт',coach:'Обойдите комнату по периметру'},
+ {id:'object',n:'Объект',full:'Объект (Object Capture)',one:'Обход по кольцам → фотореалистичная модель',scene:'cone',
+  d:'Вы обходите предмет по кольцам съёмки; кадры с разных высот отмечаются на куполе. Модель восстанавливается фотограмметрией, LiDAR помогает с масштабом и формой.',
+  data:'Кадры + глубина → текстурированная модель',exp:'USDZ',api:'ObjectCaptureSession (iOS 17+)',use:'Цифровые копии конусов, знаков, образцов покрытия',coach:'Обойдите объект, меняя высоту'},
+ {id:'depth',n:'Глубина',full:'Карта глубины',one:'Живые расстояния без накопления',scene:'room',
+  d:'Сырой поток сенсора: цвет кодирует расстояние до каждой точки кадра. Ничего не накапливается; за пределом ~5 м данных нет, там чёрный фон.',
+  data:'Карта 256×192, Float32 в метрах + карта уверенности',exp:'Кадры 16-бит PNG / EXR',api:'frameSemantics .sceneDepth / .smoothedSceneDepth',use:'Датасеты для компьютерного зрения, проверка дальности',coach:'Ближе — тёплые цвета, дальше — холодные',legend:'depth'},
+ {id:'measure',n:'Рулетка',full:'Рулетка',one:'Отрезки и высоты по лучу из центра',scene:'room',
+  d:'Точки ставятся туда, куда смотрит прицел: луч из центра экрана пересекается с сеткой LiDAR. Это ускоряет привязку к краям и даёт высоту без опорной плоскости.',
+  data:'Отрезки, высоты, площади',exp:'Скриншот, CSV',api:'Raycast по сетке и плоскостям (как в приложении «Рулетка»)',use:'Ширина тротуара, высота бордюра, проёмы',coach:'Наведите прицел на край и нажмите +'},
+ {id:'road',n:'Дорога',full:'Покрытие дороги',one:'Отклонения высоты → выбоины и трещины',scene:'road',tag:'концепт',
+  d:'Сканирование участка покрытия: высота каждой точки сравнивается с опорной плоскостью. Впадины окрашиваются по глубине, дефекты оконтуриваются с площадью и глубиной.',
+  data:'Облако + карта отклонений, контуры дефектов',exp:'PLY + GeoJSON дефектов',api:'Сетка / глубина ARKit + собственный анализ',use:'Диагностика покрытий, аудит безопасности, школьные зоны',coach:'Держите iPhone ~1,3 м над покрытием',legend:'road'}
+];
+const RANGE=5,G=0.22;
+let seed=11;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]],mul=(a,k)=>[a[0]*k,a[1]*k,a[2]*k];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],len=a=>Math.hypot(...a),nrm=a=>mul(a,1/len(a));
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const quad=(o,a,b,cls,hole)=>({f:(s,t)=>add(o,add(mul(a,s),mul(b,t))),area:len(a)*len(b),n:[Math.max(2,Math.round(len(a)/G)),Math.max(2,Math.round(len(b)/G))],cls,hole,o,a,b});
+function box(c,sx,sy,sz,cls){const x0=c[0]-sx/2,z0=c[2]-sz/2,y0=c[1];return[
+ quad([x0,y0+sy,z0],[sx,0,0],[0,0,sz],cls),quad([x0,y0,z0+sz],[sx,0,0],[0,sy,0],cls),quad([x0,y0,z0],[sx,0,0],[0,sy,0],cls),
+ quad([x0,y0,z0],[0,0,sz],[0,sy,0],cls),quad([x0+sx,y0,z0],[0,0,sz],[0,sy,0],cls)]}
+
+/* scenes */
+function room(){const S=[],E=[];const push=(arr,e)=>{const i=S.length;S.push(...arr);e.s=arr.map((_,k)=>i+k);E.push(e)};
+ push([quad([-2,0,-2.5],[4,0,0],[0,0,5],'floor')],{t:'floor'});
+ push([quad([-2,0,-2.5],[4,0,0],[0,2.6,0],'wall',(s,t)=>s>.55&&s<.85&&t>.35&&t<.8)],{t:'wall'});
+ push([quad([-2,0,2.5],[0,0,-5],[0,2.6,0],'wall',(s,t)=>s>.25&&s<.43&&t<.8)],{t:'wall'});
+ push([quad([2,0,-2.5],[0,0,5],[0,2.6,0],'wall')],{t:'wall'});
+ push([quad([-1.99,0,1.25],[0,0,-.9],[0,2.08,0],'door')],{t:'door',l:'Дверь'});
+ push([quad([.2,.91,-2.49],[1.2,0,0],[0,1.17,0],'window')],{t:'window',l:'Окно'});
+ const bx=(c,sx,sy,sz,cls,l)=>push(box(c,sx,sy,sz,cls),{t:'box',c,sx,sy,sz,l});
+ bx([.6,0,-.9],1.2,.75,.7,'table','Стол 1,2 × 0,7 м');bx([-1.45,0,-1.2],.9,.8,1.9,'seat','Диван');bx([1.68,0,.7],.6,1.8,1,'storage','Шкаф');
+ return{S,E,N:10000}}
+const PH=[.45,-1.2],PR=.42,EX=3;
+const crack=z=>-.65+.18*Math.sin(z*2.2)+.12*z;
+function roadH(x,z){let h=.002*Math.sin(x*23+z*17)*Math.cos(z*11);const r=Math.hypot(x-PH[0],z-PH[1]);if(r<PR)h-=.06*Math.pow(1-(r/PR)**2,.6);
+ if(z<.6&&z>-3&&Math.abs(x-crack(z))<.018)h-=.015;return h}
+function road(){const f=(s,t)=>{const x=-1.8+3.6*s,z=2-6*t;return[x,roadH(x,z)*EX,z]};
+ const S=[{f,area:21.6,n:[30,50],cls:'road'},...box([1.9,0,-1],.2,.15,6,'curb')];return{S,E:[],N:12000}}
+function cone(){const S=[quad([-.9,-.002,-.9],[1.8,0,0],[0,0,1.8],'floor'),...box([0,0,0],.38,.03,.38,'base')];
+ S.push({f:(s,t)=>{const a=s*Math.PI*2,r=.17*(1-t)+.025*t;return[r*Math.cos(a),.03+.67*t,r*Math.sin(a)]},area:.45,n:[28,16],cls:(s,t)=>(t>.35&&t<.5)||(t>.6&&t<.72)?'stripe':'cone'});
+ return{S,E:[],N:9000}}
+const SCENES={room:room(),road:road(),cone:cone()};
+
+/* sample points and mesh for a scene */
+const CLS=['floor','wall','door','window','table','seat','storage','road','curb','cone','stripe','base'];
+const RGB={floor:'#b88a5a',wall:'#d6d1c7',door:'#8a6a4a',window:'#9cc6e0',table:'#7a5233',seat:'#4f6fa8',storage:'#ece6da',road:'#6a6c70',curb:'#b3b3ad',cone:'#ff6a13',stripe:'#f4f4f0',base:'#3a3a3a'};
+const MC={floor:'#3fa7ff',wall:'#ffd23f',door:'#c48bff',window:'#5ff2e6',table:'#ff5f8f',seat:'#7cff6b',none:'#cfcfcf'};
+const mcls=c=>MC[c]?c:'none';
+function build(sc){if(sc.P)return;const P=[],M=[],T=[];const tot=sc.S.reduce((a,s)=>a+s.area,0);
+ sc.S.forEach((s,si)=>{const cnt=Math.max(30,Math.round(sc.N*s.area/tot));let k=0,g=0;while(k<cnt&&g<cnt*3){g++;const u=rnd(),v=rnd();if(s.hole&&s.hole(u,v))continue;
+   const p=s.f(u,v),c=typeof s.cls=='function'?s.cls(u,v):s.cls;P.push({p,c,s:si,seen:0,ts:-9,dev:sc===SCENES.road&&si==0?p[1]/EX:0,mark:sc===SCENES.road&&si==0&&Math.abs(p[0]+1.75)<.05});k++}
+  const [ns,nt]=s.n,base=M.length;for(let j=0;j<=nt;j++)for(let i=0;i<=ns;i++){const e=i>0&&i<ns&&j>0&&j<nt?.25:0;const u=Math.min(1,Math.max(0,(i+(rnd()-.5)*e)/ns)),v=Math.min(1,Math.max(0,(j+(rnd()-.5)*e)/nt));
+   M.push({p:s.f(u,v),h:s.hole&&s.hole(u,v),c:typeof s.cls=='function'?s.cls(u,v):s.cls,seen:0})}
+  for(let j=0;j<nt;j++)for(let i=0;i<ns;i++){const a=base+j*(ns+1)+i,b=a+1,c=a+ns+1,d=c+1;if(M[a].h||M[b].h||M[c].h||M[d].h)continue;T.push([a,b,d,mcls(M[a].c)],[a,d,c,mcls(M[a].c)])}});
+ sc.P=P;sc.M=M;sc.T=T;sc.cnt=sc.S.map((_,i)=>P.filter(q=>q.s==i).length)}
+
+/* state */
+const cv=document.getElementById('cv'),ctx=cv.getContext('2d'),scr=document.getElementById('scr');
+let mode=MODES[0],W=0,H=0,dpr=1,t=0,last=performance.now(),run=true,frame=0;
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function resize(){dpr=Math.min(2,devicePixelRatio||1);W=scr.clientWidth;H=scr.clientHeight;cv.width=W*dpr;cv.height=H*dpr}
+const ro=new ResizeObserver(resize);ro.observe(scr);
+
+function cam(){const m=mode.id,sc=mode.scene;let C,T;
+ if(sc=='cone'){const az=t*.35,el=.55+.45*Math.sin(t*.23),R=1.25;C=[R*Math.cos(el)*Math.sin(az),.3+R*Math.sin(el),R*Math.cos(el)*Math.cos(az)];T=[0,.3,0]}
+ else{let yaw,p;if(sc=='road'){C=[.1+.5*Math.sin(t*.2),1.35,1.5-1.3*(.5-.5*Math.cos(t*.15))];yaw=.3*Math.sin(t*.27);p=-.8}
+  else{C=[.2+.3*Math.sin(t*.13),1.45,2.2];yaw=.55*Math.sin(t*.25);p=-.25+.08*Math.sin(t*.31);if(m=='measure'){yaw=.18+.12*Math.sin(t*.2);p=-.42}}
+  T=add(C,[Math.sin(yaw)*Math.cos(p),Math.sin(p),-Math.cos(yaw)*Math.cos(p)])}
+ const f=nrm(sub(T,C)),r=nrm(cross(f,[0,1,0])),u=cross(r,f);return{C,f,r,u,F:H*.62}}
+let K;
+const toCam=p=>{const d=sub(p,K.C);return[dot(d,K.r),dot(d,K.u),dot(d,K.f)]};
+const scrn=q=>[W/2+q[0]/q[2]*K.F,H/2-q[1]/q[2]*K.F];
+function line3(P,Q){let a=toCam(P),b=toCam(Q);const n=.1;if(a[2]<n&&b[2]<n)return;
+ if(a[2]<n){const k=(n-a[2])/(b[2]-a[2]);a=add(a,mul(sub(b,a),k))}if(b[2]<n){const k=(n-b[2])/(a[2]-b[2]);b=add(b,mul(sub(a,b),k))}
+ const A=scrn(a),B=scrn(b);ctx.moveTo(A[0],A[1]);ctx.lineTo(B[0],B[1])}
+function turbo(x){x=Math.max(0,Math.min(1,x));const r=34.61+x*(1172.33-x*(10793.56-x*(33300.12-x*(38394.49-x*14825.05)))),g=23.31+x*(557.33+x*(1225.33-x*(3574.96-x*(1073.77+x*707.56)))),b=27.2+x*(3211.1-x*(15327.97-x*(27814-x*(22569.18-x*6838.66))));
+ return`rgb(${Math.max(0,Math.min(255,r))|0},${Math.max(0,Math.min(255,g))|0},${Math.max(0,Math.min(255,b))|0})`}
+const ROADC=['#6c7076','#ffd23f','#ffa53a','#ff7a35','#ff4b3a','#ff2d55','#d1006b'];
+function roadKey(q){if(q.mark)return'#f2f2ee';const d=-q.dev;return d<.004?ROADC[0]:ROADC[Math.min(6,1+Math.floor(d/.01))]}
+
+/* drawing helpers */
+function drawBuckets(B,order){for(const k of order||Object.keys(B)){const a=B[k];if(!a||!a.length)continue;ctx.fillStyle=k;ctx.beginPath();for(let i=0;i<a.length;i+=3)ctx.rect(a[i]-a[i+2]/2,a[i+1]-a[i+2]/2,a[i+2],a[i+2]);ctx.fill()}}
+function label(x,y,txt,bg){ctx.font='600 11.5px -apple-system,Inter,sans-serif';const w=ctx.measureText(txt).width+14;x=Math.max(6,Math.min(W-w-6,x-w/2));
+ ctx.fillStyle=bg||'rgba(255,255,255,.95)';ctx.beginPath();ctx.roundRect(x,y-11,w,22,11);ctx.fill();ctx.fillStyle=bg?'#fff':'#000';ctx.fillText(txt,x+7,y+4)}
+function flagQ(){const sc=SCENES[mode.scene],now=t,P=sc.P;let seen=0;const live=[];
+ for(const q of P){const c=toCam(q.p);if(c[2]<.15){q.v=null;if(q.seen)seen++;continue}const s=scrn(c);q.v=[s[0],s[1],c[2]];
+  if(run&&!q.seen&&c[2]<RANGE&&s[0]>W*.06&&s[0]<W*.94&&s[1]>H*.08&&s[1]<H*.78){q.seen=1;q.ts=now}if(q.seen)seen++}
+ return seen}
+
+function draw(){const sc=SCENES[mode.scene];K=cam();
+ ctx.setTransform(dpr,0,0,dpr,0,0);
+ const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#1d2126');g.addColorStop(1,'#0c0d0f');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ const seen=flagQ();const m=mode.id,P=sc.P;let extra='';
+ if(m=='depth'){const B={},keys=[];for(let i=0;i<32;i++){const k=turbo(1-i/31);keys.push(k)}
+  for(const q of P){if(!q.v||q.v[2]>RANGE)continue;const bin=Math.min(31,Math.floor(q.v[2]/RANGE*32)),k=keys[bin];(B[k]||(B[k]=[])).push(q.v[0],q.v[1],Math.min(40,.075*K.F/q.v[2]))}
+  drawBuckets(B,keys.slice().reverse());
+  ctx.fillStyle='rgba(0,0,0,.55)';ctx.beginPath();ctx.roundRect(W-44,90,30,170,8);ctx.fill();
+  for(let i=0;i<150;i++){ctx.fillStyle=turbo(1-i/150);ctx.fillRect(W-36,98+i,14,1.2)}
+  ctx.fillStyle='#fff';ctx.font='600 10px -apple-system,Inter,sans-serif';ctx.fillText('0 м',W-72,104);ctx.fillText('5 м',W-72,250);
+  extra='Кадр 256×192';
+ }else if(m=='mesh'){const fill={},str={};
+  for(const v of sc.M){if(v.seen)continue;const c=toCam(v.p);if(c[2]>.15&&c[2]<RANGE){const s=scrn(c);if(s[0]>W*.06&&s[0]<W*.94&&s[1]>H*.08&&s[1]<H*.78&&run)v.seen=1}}
+  let tri=0;for(const T of sc.T){const a=sc.M[T[0]],b=sc.M[T[1]],c=sc.M[T[2]];if(!(a.seen&&b.seen&&c.seen))continue;const A=toCam(a.p),B=toCam(b.p),C=toCam(c.p);if(A[2]<.15||B[2]<.15||C[2]<.15)continue;tri++;
+   const pa=scrn(A),pb=scrn(B),pc=scrn(C),k=T[3];(fill[k]||(fill[k]=[])).push(pa,pb,pc)}
+  for(const k in fill){const a=fill[k];ctx.fillStyle=MC[k]+'38';ctx.strokeStyle=MC[k]+'cc';ctx.lineWidth=.7;ctx.beginPath();for(let i=0;i<a.length;i+=3){ctx.moveTo(a[i][0],a[i][1]);ctx.lineTo(a[i+1][0],a[i+1][1]);ctx.lineTo(a[i+2][0],a[i+2][1]);ctx.closePath()}ctx.fill();ctx.stroke()}
+  extra=`Граней ${tri.toLocaleString('ru')}`;
+ }else{const B={};const fade=m=='room'||m=='measure';
+  for(const q of P){if(!q.seen||!q.v)continue;let k;
+   if(t-q.ts<.35)k='#ffffff';else if(fade)k=m=='room'?'rgba(140,200,255,.35)':'rgba(220,220,220,.45)';else if(m=='road'&&q.s==0)k=roadKey(q);else k=RGB[q.c];
+   (B[k]||(B[k]=[])).push(q.v[0],q.v[1],Math.max(1.1,Math.min(4,(m=='object'?.012:.022)*K.F/q.v[2])))}
+  drawBuckets(B);
+  if(m=='room')extra=drawRoom(sc);if(m=='measure')extra=drawMeasure();if(m=='object')extra=drawDome();if(m=='road')extra=drawRoad(sc);
+ }
+ if(m=='measure'||m=='room'||m=='cloud'){ctx.strokeStyle='rgba(255,255,255,.85)';ctx.lineWidth=1.5;ctx.beginPath();ctx.arc(W/2,H*.43,m=='measure'?10:6,0,7);ctx.stroke()}
+ const sg=ctx.createLinearGradient(0,H-250,0,H);sg.addColorStop(0,'rgba(0,0,0,0)');sg.addColorStop(.45,'rgba(0,0,0,.6)');sg.addColorStop(1,'rgba(0,0,0,.85)');ctx.fillStyle=sg;ctx.fillRect(0,H-250,W,250);
+ return{seen,extra}}
+
+function drawRoom(sc){const P=sc.P;const ratio=e=>{let s=0,n=0;for(const i of e.s){n+=sc.cnt[i]}for(const q of P)if(q.seen&&e.s.includes(q.s))s++;return s/n};
+ if(frame%10==0)sc.E.forEach(e=>e.r=ratio(e));let found=0;ctx.lineWidth=2;
+ for(const e of sc.E){if(e.t=='floor'||(e.r||0)<.3)continue;found++;const S=sc.S[e.s[0]];ctx.strokeStyle=e.t=='wall'?'#fff':e.t=='box'?'#fff':'#9be7ff';ctx.beginPath();
+  if(e.t=='box'){const x0=e.c[0]-e.sx/2,x1=x0+e.sx,z0=e.c[2]-e.sz/2,z1=z0+e.sz,y1=e.sy,V=[[x0,0,z0],[x1,0,z0],[x1,0,z1],[x0,0,z1]];
+   for(let i=0;i<4;i++){const a=V[i],b=V[(i+1)%4];line3(a,b);line3([a[0],y1,a[2]],[b[0],y1,b[2]]);line3(a,[a[0],y1,a[2]])}
+   ctx.stroke();ctx.fillStyle='rgba(255,255,255,.08)';const c=toCam([e.c[0],e.sy+.12,e.c[2]]);if(c[2]>.3){const s=scrn(c);label(s[0],s[1],e.l)}}
+  else{const o=S.o,a=S.a,b=S.b,V=[o,add(o,a),add(o,add(a,b)),add(o,b)];for(let i=0;i<4;i++)line3(V[i],V[(i+1)%4]);ctx.stroke();
+   if(e.l){const c=toCam(add(o,add(mul(a,.5),mul(b,.5))));if(c[2]>.3){const s=scrn(c);label(s[0],s[1],e.l,'rgba(0,122,255,.9)')}}}}
+ // floor plan
+ const mx=W-100,my=96,mw=84,mh=104,px=x=>mx+(x+2)/4*mw,pz=z=>my+(z+2.5)/5*mh;
+ ctx.fillStyle='rgba(20,20,20,.75)';ctx.beginPath();ctx.roundRect(mx-8,my-8,mw+16,mh+16,12);ctx.fill();
+ ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.beginPath();
+ sc.E.forEach(e=>{if((e.r||0)<.3)return;const S=sc.S[e.s[0]];
+  if(e.t=='wall'){ctx.moveTo(px(S.o[0]),pz(S.o[2]));ctx.lineTo(px(S.o[0]+S.a[0]),pz(S.o[2]+S.a[2]))}
+  if(e.t=='box')ctx.rect(px(e.c[0]-e.sx/2),pz(e.c[2]-e.sz/2),e.sx/4*mw,e.sz/5*mh)});ctx.stroke();
+ const cx=px(K.C[0]),cz=pz(K.C[2]),ang=Math.atan2(K.f[0],-K.f[2]);ctx.fillStyle='rgba(10,132,255,.35)';ctx.beginPath();ctx.moveTo(cx,cz);ctx.arc(cx,cz,26,ang-Math.PI/2-.5,ang-Math.PI/2+.5);ctx.fill();
+ ctx.fillStyle='#0a84ff';ctx.beginPath();ctx.arc(cx,cz,4,0,7);ctx.fill();
+ return`Элементов ${found}`}
+function drawMeasure(){const p=RM?1:Math.min(1,(t%7)/2.2),A=[0,.75,-.55],B=[1.2,.75,-.55],Bc=add(A,mul(sub(B,A),p)),F=[1.2,0,-.55];
+ ctx.strokeStyle='#fff';ctx.lineWidth=3;ctx.setLineDash([]);ctx.beginPath();line3(A,Bc);ctx.stroke();
+ const dotAt=(P)=>{const c=toCam(P);if(c[2]<.2)return;const s=scrn(c);ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(s[0],s[1],5,0,7);ctx.fill();return s};
+ dotAt(A);dotAt(Bc);const mid=toCam(add(A,mul(sub(Bc,A),.5)));if(mid[2]>.2){const s=scrn(mid);label(s[0],s[1]-16,(1.2*p).toFixed(2).replace('.',',')+' м')}
+ if(p>=1){ctx.setLineDash([6,5]);ctx.strokeStyle='#ffd60a';ctx.lineWidth=2;ctx.beginPath();line3(F,B);ctx.stroke();ctx.setLineDash([]);const c=toCam([1.2,.38,-.55]);if(c[2]>.2){const s=scrn(c);label(s[0]+34,s[1],'0,75 м','rgba(255,159,10,.95)')}}
+ return'2 измерения'}
+const DOME=[];[.26,.7,1.13].forEach((el,ri)=>{const n=[24,18,10][ri];for(let i=0;i<n;i++){const a=i/n*Math.PI*2;DOME.push({d:[Math.cos(el)*Math.sin(a),Math.sin(el),Math.cos(el)*Math.cos(a)],c:0})}});
+function drawDome(){const dir=nrm(sub(K.C,[0,.3,0]));let c=0;
+ for(const D of DOME){if(run&&dot(D.d,dir)>.93)D.c=1;c+=D.c;const q=toCam(add([0,.3,0],mul(D.d,.62)));if(q[2]<.15)continue;const s=scrn(q);
+  ctx.fillStyle=D.c?'#ffd60a':'rgba(255,255,255,.3)';ctx.beginPath();ctx.roundRect(s[0]-6,s[1]-1.8,12,3.6,2);ctx.fill()}
+ return`Кадров ${c} / ${DOME.length}`}
+function drawRoad(sc){const pr=sc.P.filter(q=>q.s==0&&q.dev<-.004&&Math.hypot(q.p[0]-PH[0],q.p[2]-PH[1])<PR),sn=pr.filter(q=>q.seen).length/Math.max(1,pr.length);let n=0;
+ if(sn>.5){n++;ctx.strokeStyle='#ff2d55';ctx.lineWidth=2;ctx.setLineDash([5,4]);ctx.beginPath();const r=PR+.08,V=[[PH[0]-r,0,PH[1]-r],[PH[0]+r,0,PH[1]-r],[PH[0]+r,0,PH[1]+r],[PH[0]-r,0,PH[1]+r]];for(let i=0;i<4;i++)line3(V[i],V[(i+1)%4]);ctx.stroke();ctx.setLineDash([]);
+  const c=toCam([PH[0],.05,PH[1]-r]);if(c[2]>.2){const s=scrn(c);label(s[0],s[1]-14,'Выбоина · S≈'+(Math.PI*PR*PR).toFixed(2).replace('.',',')+' м² · h 6 см','rgba(255,45,85,.95)')}}
+ const cs=sc.P.filter(q=>q.s==0&&q.dev<-.004&&Math.hypot(q.p[0]-PH[0],q.p[2]-PH[1])>PR&&q.seen).length;
+ if(cs>6){n++;const c=toCam([crack(-1.4),0,-1.4]);if(c[2]>.2){const s=scrn(c);label(s[0],s[1],'Трещина · ~3,6 м','rgba(255,159,10,.95)')}}
+ return`Дефектов ${n}`}
+
+/* UI */
+const strip=document.getElementById('strip'),modesEl=document.getElementById('modes'),spec=document.getElementById('spec');
+strip.innerHTML=MODES.map(m=>`<button role="tab" data-m="${m.id}">${m.n}</button>`).join('');
+modesEl.innerHTML=MODES.map(m=>`<li><button data-m="${m.id}"><b>${m.full}${m.tag?`<span class="tag">${m.tag}</span>`:''}</b><small>${m.one}</small></button></li>`).join('');
+document.getElementById('tb').innerHTML=MODES.map(m=>`<tr><td data-l="Режим">${m.full}</td><td data-l="Результат">${m.data}</td><td data-l="Экспорт">${m.exp}</td><td data-l="Основа">${m.api}</td></tr>`).join('');
+const LEG={mesh:Object.entries({Пол:MC.floor,Стена:MC.wall,Стол:MC.table,Сиденье:MC.seat,Дверь:MC.door,Окно:MC.window,'Без класса':MC.none}),
+ depth:[['0–1 м',turbo(1)],['1–2 м',turbo(.75)],['2–3 м',turbo(.5)],['3–4 м',turbo(.3)],['4–5 м',turbo(.08)],['> 5 м — нет данных','#000']],
+ road:[['Ровно',ROADC[0]],['1–2 см',ROADC[2]],['3–4 см',ROADC[4]],['5–6 см',ROADC[6]],['Разметка','#f2f2ee']]};
+function setMode(id,fromStrip){mode=MODES.find(m=>m.id==id);const sc=SCENES[mode.scene];build(sc);
+ document.querySelectorAll('[data-m]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m==id));
+ if(!fromStrip){const b=strip.querySelector(`[data-m=${id}]`);strip.scrollTo({left:b.offsetLeft-strip.clientWidth/2+b.offsetWidth/2,behavior:'smooth'})}
+ document.getElementById('chipT').textContent='LiDAR · '+mode.n+' · ≤ 5 м';document.getElementById('coach').textContent=mode.coach;
+ spec.innerHTML=`<h3>${mode.full}</h3><p>${mode.d}</p><dl><dt>Данные</dt><dd>${mode.data}</dd><dt>Экспорт</dt><dd>${mode.exp}</dd><dt>Основа в iOS</dt><dd>${mode.api}</dd><dt>Применение</dt><dd>${mode.use}</dd><dt>Дальность</dt><dd>до ~5 м</dd></dl>`+
+  (mode.legend?`<div class="legend">${LEG[mode.legend].map(([n,c])=>`<span><i style="background:${c}"></i>${n}</span>`).join('')}</div>`:'')}
+function reset(){const sc=SCENES[mode.scene];sc.P.forEach(q=>{q.seen=0;q.ts=-9});sc.M.forEach(v=>v.seen=0);DOME.forEach(d=>d.c=0);sc.E.forEach(e=>e.r=0)}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-m]');if(b)setMode(b.dataset.m,b.parentElement===strip)});
+const rec=document.getElementById('rec'),chip=document.getElementById('chip'),toast=document.getElementById('toast');
+rec.onclick=()=>{run=!run;rec.classList.toggle('on',run);chip.classList.toggle('paused',!run)};
+document.getElementById('reset').onclick=reset;
+let tt;document.getElementById('exp').onclick=()=>{toast.textContent='Готово к экспорту: '+mode.exp.split(',')[0]+' (демо)';toast.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>toast.classList.remove('show'),1800)};
+strip.addEventListener('keydown',e=>{const i=MODES.indexOf(mode);if(e.key=='ArrowRight'&&i<MODES.length-1)setMode(MODES[i+1].id);if(e.key=='ArrowLeft'&&i>0)setMode(MODES[i-1].id)});
+
+const stats=document.getElementById('stats');
+function loop(now){const dt=Math.min(.05,(now-last)/1000);last=now;if(run)t+=dt*(RM?.35:1);frame++;
+ if(W>0){const r=draw();if(frame%8==0){const sc=SCENES[mode.scene],cov=Math.round(r.seen/sc.P.length*100);
+  stats.innerHTML=(mode.id=='depth'?'':`<span>Точек ${r.seen.toLocaleString('ru')}</span><span>Покрытие ${cov}%</span>`)+(r.extra?`<span>${r.extra}</span>`:'')}}
+ requestAnimationFrame(loop)}
+resize();setMode('cloud');
+// pre-scan a little so first frame shows work in progress
+for(let i=0;i<90;i++){t+=.05;K=cam();if(W)flagQ()}
+requestAnimationFrame(loop);
+}
+</script>

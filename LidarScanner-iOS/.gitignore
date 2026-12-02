@@ -1,0 +1,8 @@
+LidarScanner.xcodeproj/
+LidarScanner/Info.plist
+xcuserdata/
+DerivedData/
+xcodegen/
+xcodegen.zip
+build/
+build.log
