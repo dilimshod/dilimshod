@@ -12,7 +12,7 @@ struct GalleryView: View {
             ScrollView {
                 if library.items.isEmpty {
                     VStack(spacing: 12) {
-                        Image(systemName: "cube.transparent").font(.system(size: 56)).foregroundStyle(.tint)
+                        Image("Logo").resizable().scaledToFit().frame(width: 120, height: 120)
                         Text("Сканов пока нет").font(.title3.weight(.semibold))
                         Text("Выберите режим внизу: LiDAR — быстро и с цветом, Фото — детальная модель предмета, Комната — план с размерами.")
                             .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -29,6 +29,12 @@ struct GalleryView: View {
                 }
             }
             .navigationTitle("3D Скан")
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Image("Logo").resizable().scaledToFit().frame(width: 34, height: 34)
+                        .accessibilityLabel("Логотип 3D Скан")
+                }
+            }
             .navigationDestination(for: String.self) { id in ScanDetailView(id: id) }
             .refreshable { library.reload() }
             .safeAreaInset(edge: .bottom) { captureBar }
