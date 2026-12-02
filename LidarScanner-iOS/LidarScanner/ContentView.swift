@@ -59,6 +59,14 @@ struct ContentView: View {
             .background(.ultraThinMaterial, in: Capsule())
             Spacer()
             if scan.mode != .room {
+                Button { scan.toggleCamera() } label: {
+                    Image(systemName: scan.cameraHidden ? "video.slash.fill" : "video.fill")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(scan.cameraHidden ? Color.black : Color.white)
+                        .padding(8)
+                        .background(scan.cameraHidden ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.ultraThinMaterial), in: Circle())
+                }
+                .accessibilityLabel(scan.cameraHidden ? "Показать камеру" : "Скрыть камеру, только сканер")
                 Button { scan.toggleStreaming() } label: {
                     Image(systemName: "dot.radiowaves.left.and.right")
                         .font(.footnote.weight(.semibold))
@@ -97,6 +105,10 @@ struct ContentView: View {
                         .font(.caption)
                 }
                 .foregroundStyle(.green)
+            }
+            if scan.cameraHidden && scan.mode != .room {
+                Text("Только сканер: изображение камеры не показывается и не сохраняется")
+                    .font(.caption).foregroundStyle(.orange)
             }
             if !scan.status.isEmpty {
                 Text(scan.status).font(.footnote.weight(.semibold)).foregroundStyle(.yellow)

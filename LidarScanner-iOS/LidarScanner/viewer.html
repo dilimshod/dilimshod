@@ -217,6 +217,7 @@ function handle(buf){
 
   const {w, h, fx, fy, cx, cy, T, depth, conf, col} = f;
   const colorMode = $('color').value, minConf = +$('conf').value, step = +$('step').value, vs = +$('voxel').value;
+  const hasRGB = f.cw === w && f.ch === h;
   const doAcc = $('mode').value === 'accum' && f.track === 0 && acc.n < CAP;
   let nl = 0, na = 0;
   for (let v = 0; v < h; v++) for (let u = 0; u < w; u++) {
@@ -225,9 +226,9 @@ function handle(buf){
     const z = d/1000, x = (u-cx)*z/fx, y = (v-cy)*z/fy;
     const P = camToWorld(T, x, -y, -z);
     let r, g, b;
-    if (colorMode === 'rgb') { r = col[i*3]; g = col[i*3+1]; b = col[i*3+2]; }
+    if (colorMode === 'rgb' && hasRGB) { r = col[i*3]; g = col[i*3+1]; b = col[i*3+2]; }
     else {
-      const t = colorMode === 'depth' ? 1 - z/5 : (P[1] - (st.h0 - 1.6)) / 2;
+      const t = (colorMode === 'depth' || colorMode === 'rgb') ? 1 - z/5 : (P[1] - (st.h0 - 1.6)) / 2;
       const k = Math.max(0, Math.min(255, Math.round(t*255)))*3; r = LUT[k]; g = LUT[k+1]; b = LUT[k+2];
     }
     livePos[nl*3] = P[0]; livePos[nl*3+1] = P[1]; livePos[nl*3+2] = P[2];
@@ -273,7 +274,8 @@ function drawPreviews(f){
     c.save(); if (portrait) { c.translate(h, 0); c.rotate(Math.PI/2); } c.drawImage(off, 0, 0); c.restore();
   };
   draw($('dcv'), px => { for (let i=0;i<w*h;i++){ const d = depth[i]; if (!d || d > 5000) { px[i*4+3] = 255; continue; } const k = Math.round((1-d/5000)*255)*3; px[i*4]=LUT[k]; px[i*4+1]=LUT[k+1]; px[i*4+2]=LUT[k+2]; px[i*4+3]=255; } });
-  if (cw === w && ch === h) draw($('ccv'), px => { for (let i=0;i<w*h;i++){ px[i*4]=col[i*3]; px[i*4+1]=col[i*3+1]; px[i*4+2]=col[i*3+2]; px[i*4+3]=255; } });
+  if (cw !== w || ch !== h) { const c = $('ccv').getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, $('ccv').width, $('ccv').height); c.fillStyle = '#9aa3ad'; c.font = '13px sans-serif'; c.fillText('камера скрыта', 10, 24); }
+  else draw($('ccv'), px => { for (let i=0;i<w*h;i++){ px[i*4]=col[i*3]; px[i*4+1]=col[i*3+1]; px[i*4+2]=col[i*3+2]; px[i*4+3]=255; } });
 }
 
 /* ---------- render ---------- */

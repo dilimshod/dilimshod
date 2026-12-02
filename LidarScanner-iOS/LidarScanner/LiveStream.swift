@@ -165,7 +165,7 @@ final class LiveServer {
 enum FramePacket {
     static let magic: UInt32 = 0x3152_444C
 
-    static func make(_ frame: ARFrame) -> Data? {
+    static func make(_ frame: ARFrame, includeColor: Bool = true) -> Data? {
         guard let depth = frame.sceneDepth else { return nil }
         let dm = depth.depthMap, img = frame.capturedImage, conf = depth.confidenceMap
         guard CVPixelBufferGetPlaneCount(img) >= 2 else { return nil }
@@ -197,6 +197,7 @@ enum FramePacket {
                 let d = line[u]
                 mm[i] = d.isFinite && d > 0 ? UInt16(min(65_535, d * 1000)) : 0
                 if let cfBase { cf[i] = cfBase.load(fromByteOffset: v * cfRow + u, as: UInt8.self) }
+                guard includeColor else { continue }
                 let iu = min(iw - 1, u * iw / w)
                 let Y = Float(yBase.load(fromByteOffset: iv * yRow + iu, as: UInt8.self))
                 let cOff = (iv / 2) * cRow + (iu / 2) * 2
@@ -212,7 +213,8 @@ enum FramePacket {
         func put<T: FixedWidthInteger>(_ v: T) { withUnsafeBytes(of: v.littleEndian) { data.append(contentsOf: $0) } }
         func putF(_ v: Float) { put(v.bitPattern) }
         put(magic)
-        put(UInt16(w)); put(UInt16(h)); put(UInt16(w)); put(UInt16(h))
+        put(UInt16(w)); put(UInt16(h))
+        put(UInt16(includeColor ? w : 0)); put(UInt16(includeColor ? h : 0))   // 0×0 — камера скрыта, RGB не передаётся
         let K = frame.camera.intrinsics, res = frame.camera.imageResolution
         let sx = Float(w) / Float(res.width), sy = Float(h) / Float(res.height)
         putF(K[0][0] * sx); putF(K[1][1] * sy); putF(K[2][0] * sx); putF(K[2][1] * sy)
@@ -228,7 +230,7 @@ enum FramePacket {
         data.append(contentsOf: [tracking, 0, 0, 0])
         mm.withUnsafeBytes { data.append(contentsOf: $0) }   // устройства Apple — little-endian
         data.append(contentsOf: cf)
-        data.append(contentsOf: rgb)
+        if includeColor { data.append(contentsOf: rgb) }
         return data
     }
 }

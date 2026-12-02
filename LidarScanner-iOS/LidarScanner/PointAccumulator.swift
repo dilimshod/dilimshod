@@ -55,7 +55,7 @@ final class PointAccumulator {
     /// Переводит пиксели карты глубины в мировые координаты ARKit (метры, Y вверх) и
     /// окрашивает их цветом камеры. step = 2 → каждый второй пиксель карты 256×192.
     @discardableResult
-    func add(frame: ARFrame, step: Int = 2) -> Int {
+    func add(frame: ARFrame, step: Int = 2, useRGB: Bool = true) -> Int {
         guard points.count < maxPoints, let depthData = frame.sceneDepth else { return 0 }
         let depthMap = depthData.depthMap
         let img = frame.capturedImage
@@ -109,15 +109,21 @@ final class PointAccumulator {
                 let iz = Int64((wp.z / voxelSize).rounded(.down)) & mask
                 guard voxels.insert(ix | (iy << 21) | (iz << 42)).inserted else { continue }
 
-                let iu = min(iw - 1, u * iw / w), iv = min(ih - 1, v * ih / h)
-                let Y = Float(yBase.load(fromByteOffset: iv * yRow + iu, as: UInt8.self))
-                let cOff = (iv / 2) * cRow + (iu / 2) * 2
-                let cb = Float(cBase.load(fromByteOffset: cOff, as: UInt8.self)) - 128
-                let cr = Float(cBase.load(fromByteOffset: cOff + 1, as: UInt8.self)) - 128
-                let r = Y + 1.402 * cr
-                let g = Y - 0.344136 * cb - 0.714136 * cr
-                let b = Y + 1.772 * cb
-                points.append(ColoredPoint(p: wp, r: clamp8(r), g: clamp8(g), b: clamp8(b)))
+                if useRGB {
+                    let iu = min(iw - 1, u * iw / w), iv = min(ih - 1, v * ih / h)
+                    let Y = Float(yBase.load(fromByteOffset: iv * yRow + iu, as: UInt8.self))
+                    let cOff = (iv / 2) * cRow + (iu / 2) * 2
+                    let cb = Float(cBase.load(fromByteOffset: cOff, as: UInt8.self)) - 128
+                    let cr = Float(cBase.load(fromByteOffset: cOff + 1, as: UInt8.self)) - 128
+                    let r = Y + 1.402 * cr
+                    let g = Y - 0.344136 * cb - 0.714136 * cr
+                    let b = Y + 1.772 * cb
+                    points.append(ColoredPoint(p: wp, r: clamp8(r), g: clamp8(g), b: clamp8(b)))
+                } else {
+                    // Камера скрыта: цвет только по данным LiDAR (расстояние при съёмке, turbo).
+                    let c = DepthColorizer.lut[Int(max(0, min(1, 1 - d / maxRange)) * 255)]
+                    points.append(ColoredPoint(p: wp, r: c.0, g: c.1, b: c.2))
+                }
                 added += 1
                 if points.count >= maxPoints { return added }
             }

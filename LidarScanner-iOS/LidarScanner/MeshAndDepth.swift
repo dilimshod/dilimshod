@@ -142,7 +142,7 @@ enum DepthColorizer {
 enum DepthFrameWriter {
     static let ci = CIContext()
 
-    static func save(frame: ARFrame, to dir: URL, index: Int) throws {
+    static func save(frame: ARFrame, to dir: URL, index: Int, includeRGB: Bool = true) throws {
         guard let depth = frame.sceneDepth else { return }
         let name = String(format: "%04d", index)
         let dm = depth.depthMap
@@ -155,7 +155,7 @@ enum DepthFrameWriter {
             try png.write(to: dir.appendingPathComponent("depth_\(name).png"))
         }
         let rgb = CIImage(cvPixelBuffer: frame.capturedImage)
-        if let cs = CGColorSpace(name: CGColorSpace.sRGB), let jpg = ci.jpegRepresentation(of: rgb, colorSpace: cs, options: [:]) {
+        if includeRGB, let cs = CGColorSpace(name: CGColorSpace.sRGB), let jpg = ci.jpegRepresentation(of: rgb, colorSpace: cs, options: [:]) {
             try jpg.write(to: dir.appendingPathComponent("rgb_\(name).jpg"))
         }
         let K = frame.camera.intrinsics, res = frame.camera.imageResolution

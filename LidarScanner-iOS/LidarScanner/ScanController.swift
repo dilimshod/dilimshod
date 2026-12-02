@@ -23,6 +23,8 @@ final class ScanController: NSObject, ObservableObject, ARSessionDelegate, ARSCN
     @Published private(set) var streamURL: String?
     @Published private(set) var streamClients = 0
     @Published private(set) var streamFPS = 0
+    /// Изображение камеры скрыто: на экране только данные сканера.
+    @Published private(set) var cameraHidden = false
 
     let sceneView = ARSCNView(frame: .zero)
 
@@ -45,6 +47,7 @@ final class ScanController: NSObject, ObservableObject, ARSessionDelegate, ARSCN
     private var running = false
     private let server = LiveServer()
     private var streamOn = false
+    private var hideCamera = false
     private var lastStreamTime: TimeInterval = 0
     private var sentInSecond = 0
     private var secondStart: TimeInterval = 0
@@ -66,6 +69,15 @@ final class ScanController: NSObject, ObservableObject, ARSessionDelegate, ARSCN
     }
 
     // MARK: Трансляция в браузер
+
+    /// Камера продолжает работать для трекинга ARKit (без неё LiDAR-скан не собирается),
+    /// но её изображение не показывается, не сохраняется и не передаётся в трансляцию.
+    func toggleCamera() {
+        cameraHidden.toggle()
+        hideCamera = cameraHidden
+        sceneView.scene.background.intensity = cameraHidden ? 0 : 1
+        if cameraHidden { depthOverlay = true }
+    }
 
     func toggleStreaming() {
         if streaming {
@@ -193,7 +205,7 @@ final class ScanController: NSObject, ObservableObject, ARSessionDelegate, ARSCN
 
         if streamOn && server.clientCount > 0 && frame.timestamp - lastStreamTime >= 1 / streamRate {
             lastStreamTime = frame.timestamp
-            if let packet = FramePacket.make(frame) { server.broadcast(packet) }
+            if let packet = FramePacket.make(frame, includeColor: !hideCamera) { server.broadcast(packet) }
             sentInSecond += 1
         }
         if frame.timestamp - secondStart >= 1 {
@@ -209,7 +221,7 @@ final class ScanController: NSObject, ObservableObject, ARSessionDelegate, ARSCN
         }
 
         if (m == .cloud || m == .road) && recording && frameIndex % 3 == 0 {
-            cloud.add(frame: frame)
+            cloud.add(frame: frame, useRGB: !hideCamera)
             if Date().timeIntervalSince(lastCloudRender) > 0.8 { renderCloud() }
         }
 
@@ -285,7 +297,7 @@ final class ScanController: NSObject, ObservableObject, ARSessionDelegate, ARSCN
         do {
             if depthFolder == nil { depthFolder = try ScanStore.newFolder("depth") }
             depthIndex += 1
-            try DepthFrameWriter.save(frame: frame, to: depthFolder!, index: depthIndex)
+            try DepthFrameWriter.save(frame: frame, to: depthFolder!, index: depthIndex, includeRGB: !hideCamera)
             let n = depthIndex
             DispatchQueue.main.async { self.savedDepthFrames = n }
         } catch {
