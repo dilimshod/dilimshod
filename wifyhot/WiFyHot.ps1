@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    WiFi Hotspot — раздача Wi-Fi с компьютера на Windows 10/11.
+    WiFyHot — программа раздачи интернета через WiFi (Windows 10/11).
     Интерфейс: русский / oʻzbekcha / English.
 
 .DESCRIPTION
@@ -12,14 +12,15 @@
     Резервный режим: «размещённая сеть» (netsh wlan hostednetwork) + ICS —
     только для старых драйверов, которые её поддерживают.
 
-    Разработчик: Dilshod Imamaliyev (Дилшод Имамалиев), dilimshod@gmail.com
+    Разработчик: Дилшод Имамалиев, Ташкентский государственный транспортный университет
+    E-mail: dilimshod@gmail.com
 
-    Запуск: двойной щелчок по Start-WiFiHotspot.bat (GUI).
+    Запуск: двойной щелчок по Start-WiFyHot.bat (GUI).
     Командная строка (Windows PowerShell 5.1):
-        powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Start -Ssid "MyNet" -Password "12345678"
-        powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Stop
-        powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Status -Lang en
-        powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Start -Watchdog   # держать включённым
+        powershell -ExecutionPolicy Bypass -File WiFyHot.ps1 -Start -Ssid "MyNet" -Password "12345678"
+        powershell -ExecutionPolicy Bypass -File WiFyHot.ps1 -Stop
+        powershell -ExecutionPolicy Bypass -File WiFyHot.ps1 -Status -Lang en
+        powershell -ExecutionPolicy Bypass -File WiFyHot.ps1 -Start -Watchdog   # держать включённым
 #>
 [CmdletBinding()]
 param(
@@ -39,7 +40,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
 if ($PSVersionTable.PSEdition -ne 'Desktop') {
-    Write-Host 'Windows PowerShell 5.1 (powershell.exe) required, not PowerShell 7 (pwsh). Run Start-WiFiHotspot.bat.' -ForegroundColor Red
+    Write-Host 'Windows PowerShell 5.1 (powershell.exe) required, not PowerShell 7 (pwsh). Run Start-WiFyHot.bat.' -ForegroundColor Red
     exit 1
 }
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
@@ -47,14 +48,14 @@ try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 # --------------------------------------------------------------------------
 #  О программе
 # --------------------------------------------------------------------------
-$script:AppName      = 'WiFi Hotspot'
-$script:AppVersion   = '1.1'
+$script:AppName      = 'WiFyHot'
+$script:AppVersion   = '1.2'
 $script:AppYear      = '2026'
 $script:DevEmail     = 'dilimshod@gmail.com'
 
-$script:SettingsDir  = Join-Path $env:APPDATA 'WiFiHotspot'
+$script:SettingsDir  = Join-Path $env:APPDATA 'WiFyHot'
 $script:SettingsFile = Join-Path $script:SettingsDir 'settings.json'
-$script:TaskName     = 'WiFiHotspotAutostart'
+$script:TaskName     = 'WiFyHotAutostart'
 $script:IcsRegPath   = 'HKLM:\SYSTEM\CurrentControlSet\Services\icssvc\Settings'
 
 # --------------------------------------------------------------------------
@@ -157,13 +158,13 @@ ru = @{
     AutoOn = 'Автозапуск включён (задача «{0}»).'
     AutoOff = 'Автозапуск выключен.'
     LegacyConfirm = "Резервный режим использует устаревшую «размещённую сеть» (netsh wlan hostednetwork) и общий доступ (ICS).`n`nОн работает только со старыми драйверами Wi-Fi. Используйте его, если обычный режим недоступен.`n`nПродолжить?"
-    NotAdminWarn = 'Запущено без прав администратора: часть опций недоступна. Используйте Start-WiFiHotspot.bat.'
+    NotAdminWarn = 'Запущено без прав администратора: часть опций недоступна. Используйте Start-WiFyHot.bat.'
     AboutTitle = 'О программе'
-    AboutDesc = 'Раздача интернета с компьютера на Windows 10/11: компьютер подключён к Wi-Fi точке (роутеру) и раздаёт интернет через собственную точку доступа.'
+    AboutDesc = 'Программа раздачи интернета через WiFi'
     AboutVersion = 'Версия {0}'
     AboutDevLabel = 'Разработчик:'
-    AboutDevName = 'Дилшод Имамалиев, PhD, доцент'
-    AboutDevPos = 'Заведующий кафедрой «Yoʻl muhandisligi va telematikasi», Ташкентский государственный транспортный университет'
+    AboutDevName = 'Дилшод Имамалиев'
+    AboutDevPos = 'Ташкентский государственный транспортный университет'
     AboutEmailLabel = 'E-mail:'
     Close = 'Закрыть'
 }
@@ -261,13 +262,13 @@ uz = @{
     AutoOn = 'Avtoishga tushirish yoqildi («{0}» vazifasi).'
     AutoOff = 'Avtoishga tushirish oʻchirildi.'
     LegacyConfirm = "Zaxira rejimi eskirgan «joylashtirilgan tarmoq» (netsh wlan hostednetwork) va umumiy kirish (ICS) dan foydalanadi.`n`nU faqat eski Wi-Fi drayverlari bilan ishlaydi. Oddiy rejim mavjud boʻlmaganda foydalaning.`n`nDavom etilsinmi?"
-    NotAdminWarn = 'Administrator huquqlarisiz ishga tushirildi: ayrim imkoniyatlar mavjud emas. Start-WiFiHotspot.bat dan foydalaning.'
+    NotAdminWarn = 'Administrator huquqlarisiz ishga tushirildi: ayrim imkoniyatlar mavjud emas. Start-WiFyHot.bat dan foydalaning.'
     AboutTitle = 'Dastur haqida'
-    AboutDesc = 'Windows 10/11 kompyuteridan internet tarqatish: kompyuter Wi-Fi nuqtasiga (routerga) ulangan va internetni oʻz kirish nuqtasi orqali tarqatadi.'
+    AboutDesc = 'WiFi orqali internet tarqatish dasturi'
     AboutVersion = 'Versiya {0}'
     AboutDevLabel = 'Ishlab chiquvchi:'
-    AboutDevName = 'Dilshod Imamaliyev, PhD, dotsent'
-    AboutDevPos = 'Toshkent davlat transport universiteti, «Yoʻl muhandisligi va telematikasi» kafedrasi mudiri'
+    AboutDevName = 'Dilshod Imamaliyev'
+    AboutDevPos = 'Toshkent davlat transport universiteti'
     AboutEmailLabel = 'E-mail:'
     Close = 'Yopish'
 }
@@ -365,13 +366,13 @@ en = @{
     AutoOn = 'Autostart is on (task "{0}").'
     AutoOff = 'Autostart is off.'
     LegacyConfirm = "Legacy mode uses the deprecated hosted network (netsh wlan hostednetwork) and Internet Connection Sharing (ICS).`n`nIt works only with older Wi-Fi drivers. Use it when the normal mode is unavailable.`n`nContinue?"
-    NotAdminWarn = 'Running without administrator rights: some options are unavailable. Use Start-WiFiHotspot.bat.'
+    NotAdminWarn = 'Running without administrator rights: some options are unavailable. Use Start-WiFyHot.bat.'
     AboutTitle = 'About'
-    AboutDesc = 'Internet sharing from a Windows 10/11 computer: the computer is connected to a Wi-Fi access point (router) and shares the internet through its own access point.'
+    AboutDesc = 'Internet sharing program over WiFi'
     AboutVersion = 'Version {0}'
     AboutDevLabel = 'Developer:'
-    AboutDevName = 'Dilshod Imamaliyev, PhD, Associate Professor'
-    AboutDevPos = 'Head of the Department of Road Engineering and Telematics, Tashkent State Transport University'
+    AboutDevName = 'Dilshod Imamaliyev'
+    AboutDevPos = 'Tashkent State Transport University'
     AboutEmailLabel = 'E-mail:'
     Close = 'Close'
 }
@@ -633,7 +634,7 @@ function Get-DefaultLang {
 }
 
 function Get-Settings {
-    $s = [ordered]@{ Ssid = "Hotspot-$env:COMPUTERNAME"; Password = ''; Band = 'Auto'; Watchdog = $true; Lang = (Get-DefaultLang) }
+    $s = [ordered]@{ Ssid = "WiFyHot-$env:COMPUTERNAME"; Password = ''; Band = 'Auto'; Watchdog = $true; Lang = (Get-DefaultLang) }
     if (Test-Path $script:SettingsFile) {
         try {
             $j = Get-Content $script:SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -951,7 +952,7 @@ function Save-FormSettings {
 function Show-About {
     $f = New-Object System.Windows.Forms.Form
     $f.Text = T 'AboutTitle'
-    $f.Size = New-Object System.Drawing.Size(520, 400)
+    $f.Size = New-Object System.Drawing.Size(520, 360)
     $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
     $f.StartPosition = 'CenterParent'
     $f.Font = $form.Font
@@ -960,42 +961,42 @@ function Show-About {
     $icon.Text = [char]::ConvertFromUtf32(0x1F4F6)
     $icon.Font = New-Object System.Drawing.Font('Segoe UI Emoji', 28)
 
-    $name = New-Ctl Label 90 20 400 32 $f
+    $name = New-Ctl Label 90 16 400 36 $f
     $name.Text = $script:AppName
-    $name.Font = New-Object System.Drawing.Font('Segoe UI', 16, [System.Drawing.FontStyle]::Bold)
+    $name.Font = New-Object System.Drawing.Font('Segoe UI', 18, [System.Drawing.FontStyle]::Bold)
 
-    $ver = New-Ctl Label 92 54 400 22 $f
+    $desc = New-Ctl Label 92 54 400 22 $f
+    $desc.Text = T 'AboutDesc'
+
+    $ver = New-Ctl Label 92 78 400 22 $f
     $ver.Text = T 'AboutVersion' $script:AppVersion
     $ver.ForeColor = [System.Drawing.Color]::Gray
 
-    $desc = New-Ctl Label 20 90 470 64 $f
-    $desc.Text = T 'AboutDesc'
-
-    $sep = New-Ctl Label 20 160 470 2 $f
+    $sep = New-Ctl Label 20 112 470 2 $f
     $sep.BorderStyle = 'Fixed3D'
 
-    $devL = New-Ctl Label 20 172 470 22 $f
+    $devL = New-Ctl Label 20 124 470 22 $f
     $devL.Text = T 'AboutDevLabel'
     $devL.ForeColor = [System.Drawing.Color]::Gray
 
-    $dev = New-Ctl Label 20 194 470 24 $f
+    $dev = New-Ctl Label 20 146 470 24 $f
     $dev.Text = T 'AboutDevName'
     $dev.Font = New-Object System.Drawing.Font('Segoe UI', 10.5, [System.Drawing.FontStyle]::Bold)
 
-    $pos = New-Ctl Label 20 220 470 44 $f
+    $pos = New-Ctl Label 20 172 470 24 $f
     $pos.Text = T 'AboutDevPos'
 
-    $mailL = New-Ctl Label 20 270 70 22 $f
+    $mailL = New-Ctl Label 20 204 70 22 $f
     $mailL.Text = T 'AboutEmailLabel'
-    $mail = New-Ctl LinkLabel 92 270 300 22 $f
+    $mail = New-Ctl LinkLabel 92 204 300 22 $f
     $mail.Text = $script:DevEmail
     $mail.Add_LinkClicked({ try { Start-Process "mailto:$($script:DevEmail)?subject=$([uri]::EscapeDataString("$script:AppName $script:AppVersion"))" } catch { } })
 
-    $copy = New-Ctl Label 20 300 300 22 $f
-    $copy.Text = "© $script:AppYear Dilshod Imamaliyev"
+    $copy = New-Ctl Label 20 240 300 22 $f
+    $copy.Text = "© $script:AppYear $(T 'AboutDevName')"
     $copy.ForeColor = [System.Drawing.Color]::Gray
 
-    $ok = New-Ctl Button 390 318 100 30 $f
+    $ok = New-Ctl Button 390 270 100 30 $f
     $ok.Text = T 'Close'
     $ok.DialogResult = 'OK'
     $f.AcceptButton = $ok

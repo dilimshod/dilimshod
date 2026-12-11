@@ -1,9 +1,8 @@
-# WiFi Hotspot — раздача Wi-Fi с компьютера на Windows
+# WiFyHot — программа раздачи интернета через WiFi
 
-**Версия 1.1** · Интерфейс: русский / oʻzbekcha / English
+**Версия 1.2** · Интерфейс: русский / oʻzbekcha / English
 
-**Разработчик:** Дилшод Имамалиев (Dilshod Imamaliyev), PhD, доцент — заведующий кафедрой
-«Yoʻl muhandisligi va telematikasi», Ташкентский государственный транспортный университет.
+**Разработчик:** Дилшод Имамалиев, Ташкентский государственный транспортный университет  
 E-mail: [dilimshod@gmail.com](mailto:dilimshod@gmail.com)
 
 Программа для схемы **«роутер → Wi-Fi → компьютер → Wi-Fi → телефоны/ноутбуки»**:
@@ -20,9 +19,9 @@ E-mail: [dilimshod@gmail.com](mailto:dilimshod@gmail.com)
 
 ## Запуск
 
-1. Скопируйте папку `wifi-hotspot` на компьютер.
+1. Скопируйте папку `wifyhot` на компьютер.
 2. Подключите компьютер к Wi-Fi роутеру (интернет должен работать).
-3. Дважды щёлкните **`Start-WiFiHotspot.bat`** и подтвердите запрос прав администратора.
+3. Дважды щёлкните **`Start-WiFyHot.bat`** и подтвердите запрос прав администратора.
 4. Введите имя сети и пароль (8–63 символа) → **«Включить раздачу»**.
 
 Окно показывает источник интернета, состояние раздачи и подключённые устройства
@@ -38,20 +37,20 @@ E-mail: [dilimshod@gmail.com](mailto:dilimshod@gmail.com)
 | Имя сети, пароль, диапазон | Авто / 2,4 ГГц / 5 ГГц; генератор пароля |
 | Сторож | Если раздача отключилась (переподключение к роутеру, сон) — включает снова |
 | Не выключать без устройств | Отключает автовыключение Windows через ~5 мин простоя (реестр `icssvc\Settings\PeerlessTimeoutEnabled = 0`) |
-| Автозапуск | Задача Планировщика `WiFiHotspotAutostart` при входе пользователя |
+| Автозапуск | Задача Планировщика `WiFyHotAutostart` при входе пользователя |
 | Диагностика | Версия Windows, доступность хот-спота, `netsh wlan show interfaces/drivers` |
 | Резервный режим | `netsh wlan hostednetwork` + общий доступ ICS — только для старых драйверов |
 
-Настройки хранятся в `%APPDATA%\WiFiHotspot\settings.json` (пароль — открытым
+Настройки хранятся в `%APPDATA%\WiFyHot\settings.json` (пароль — открытым
 текстом, как и в настройках Windows; не используйте на чужом компьютере).
 
 ## Командная строка
 
 ```bat
-powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Start -Ssid "Kafedra" -Password "Pass12345" -Band Auto
-powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Status -Lang uz
-powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Stop
-powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Start -Watchdog
+powershell -ExecutionPolicy Bypass -File WiFyHot.ps1 -Start -Ssid "Kafedra" -Password "Pass12345" -Band Auto
+powershell -ExecutionPolicy Bypass -File WiFyHot.ps1 -Status -Lang uz
+powershell -ExecutionPolicy Bypass -File WiFyHot.ps1 -Stop
+powershell -ExecutionPolicy Bypass -File WiFyHot.ps1 -Start -Watchdog
 ```
 
 ## Если не работает
