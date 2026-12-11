@@ -745,6 +745,10 @@ $form.MinimumSize = $form.Size
 $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
 
+# Иконка программы: рядом со скриптом (WiFyHot.exe распаковывает её туда же)
+$script:IconPath = Join-Path $PSScriptRoot 'WiFyHot.ico'
+if (Test-Path $script:IconPath) { try { $form.Icon = New-Object System.Drawing.Icon($script:IconPath) } catch { } }
+
 function New-Ctl([string]$Type, [int]$X, [int]$Y, [int]$W, [int]$H, $Parent = $form) {
     $c = New-Object "System.Windows.Forms.$Type"
     $c.Location = New-Object System.Drawing.Point($X, $Y)
@@ -957,9 +961,16 @@ function Show-About {
     $f.StartPosition = 'CenterParent'
     $f.Font = $form.Font
 
-    $icon = New-Ctl Label 20 18 60 60 $f
-    $icon.Text = [char]::ConvertFromUtf32(0x1F4F6)
-    $icon.Font = New-Object System.Drawing.Font('Segoe UI Emoji', 28)
+    if ($form.Icon) { $f.Icon = $form.Icon }
+    $pic = New-Ctl PictureBox 20 18 64 64 $f
+    $pic.SizeMode = 'Zoom'
+    try { $pic.Image = (New-Object System.Drawing.Icon($script:IconPath, 64, 64)).ToBitmap() }
+    catch {
+        $pic.Visible = $false
+        $alt = New-Ctl Label 20 18 64 64 $f
+        $alt.Text = [char]::ConvertFromUtf32(0x1F4F6)
+        $alt.Font = New-Object System.Drawing.Font('Segoe UI Emoji', 28)
+    }
 
     $name = New-Ctl Label 90 16 400 36 $f
     $name.Text = $script:AppName

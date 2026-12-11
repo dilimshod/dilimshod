@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Запускатель WiFyHot.exe: .NET Framework 4.8 (встроен в Windows 10/11).
+       Встраивает WiFyHot.ps1 и иконку, распаковывает их в %LOCALAPPDATA%\WiFyHot
+       и запускает скрипт в Windows PowerShell 5.1 без окна консоли. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net48</TargetFramework>
+    <PlatformTarget>AnyCPU</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <AssemblyName>WiFyHot</AssemblyName>
+    <RootNamespace>WiFyHot</RootNamespace>
+    <ApplicationIcon>..\..\WiFyHot.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <Version>1.2.0</Version>
+    <FileVersion>1.2.0.0</FileVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <Product>WiFyHot</Product>
+    <AssemblyTitle>WiFyHot — программа раздачи интернета через WiFi</AssemblyTitle>
+    <Description>WiFyHot — программа раздачи интернета через WiFi</Description>
+    <Company>Ташкентский государственный транспортный университет</Company>
+    <Authors>Дилшод Имамалиев</Authors>
+    <Copyright>© 2026 Дилшод Имамалиев, dilimshod@gmail.com</Copyright>
+    <GenerateDocumentationFile>false</GenerateDocumentationFile>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>none</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
+    <Reference Include="System.Windows.Forms" />
+    <EmbeddedResource Include="..\..\WiFyHot.ps1" LogicalName="WiFyHot.ps1" />
+    <EmbeddedResource Include="..\..\WiFyHot.ico" LogicalName="WiFyHot.ico" />
+  </ItemGroup>
+</Project>
