@@ -1,6 +1,7 @@
 ﻿<#
 .SYNOPSIS
     WiFi Hotspot — раздача Wi-Fi с компьютера на Windows 10/11.
+    Интерфейс: русский / oʻzbekcha / English.
 
 .DESCRIPTION
     Компьютер подключён к Wi-Fi точке (роутеру) и раздаёт этот же интернет
@@ -11,11 +12,13 @@
     Резервный режим: «размещённая сеть» (netsh wlan hostednetwork) + ICS —
     только для старых драйверов, которые её поддерживают.
 
+    Разработчик: Dilshod Imamaliyev (Дилшод Имамалиев), dilimshod@gmail.com
+
     Запуск: двойной щелчок по Start-WiFiHotspot.bat (GUI).
     Командная строка (Windows PowerShell 5.1):
         powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Start -Ssid "MyNet" -Password "12345678"
         powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Stop
-        powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Status
+        powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Status -Lang en
         powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Start -Watchdog   # держать включённым
 #>
 [CmdletBinding()]
@@ -27,27 +30,367 @@ param(
     [string]$Ssid,
     [string]$Password,
     [ValidateSet('Auto', '2.4', '5')]
-    [string]$Band
+    [string]$Band,
+    [ValidateSet('ru', 'uz', 'en')]
+    [string]$Lang
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
 
-# --------------------------------------------------------------------------
-#  Проверка среды
-# --------------------------------------------------------------------------
 if ($PSVersionTable.PSEdition -ne 'Desktop') {
-    Write-Host 'Нужен Windows PowerShell 5.1 (powershell.exe), а не PowerShell 7 (pwsh).' -ForegroundColor Red
-    Write-Host 'Запустите Start-WiFiHotspot.bat.'
+    Write-Host 'Windows PowerShell 5.1 (powershell.exe) required, not PowerShell 7 (pwsh). Run Start-WiFiHotspot.bat.' -ForegroundColor Red
     exit 1
 }
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
 
+# --------------------------------------------------------------------------
+#  О программе
+# --------------------------------------------------------------------------
 $script:AppName      = 'WiFi Hotspot'
+$script:AppVersion   = '1.1'
+$script:AppYear      = '2026'
+$script:DevEmail     = 'dilimshod@gmail.com'
+
 $script:SettingsDir  = Join-Path $env:APPDATA 'WiFiHotspot'
 $script:SettingsFile = Join-Path $script:SettingsDir 'settings.json'
 $script:TaskName     = 'WiFiHotspotAutostart'
 $script:IcsRegPath   = 'HKLM:\SYSTEM\CurrentControlSet\Services\icssvc\Settings'
+
+# --------------------------------------------------------------------------
+#  Локализация: ru / uz (латиница) / en
+#  В узбекских строках используются буквы ʻ (U+02BB) и ʼ (U+02BC):
+#  в отличие от ‘ ’, PowerShell не считает их кавычками.
+# --------------------------------------------------------------------------
+$script:I18n = @{
+ru = @{
+    LangName = 'Русский'
+    Timeout = 'Операция не завершилась за {0} с.'
+    Cap_Enabled = 'доступна'
+    Cap_DisabledByGroupPolicy = 'запрещена групповой политикой'
+    Cap_DisabledByHardwareLimitation = 'не поддерживается Wi-Fi адаптером/драйвером'
+    Cap_DisabledByOperator = 'запрещена оператором'
+    Cap_DisabledBySku = 'не поддерживается этой редакцией Windows'
+    Cap_DisabledByRequiredAppNotInstalled = 'нет требуемого приложения'
+    Cap_DisabledDueToUnknownCause = 'недоступна по неизвестной причине'
+    Cap_DisabledBySystemCapability = 'отключена системой'
+    St_Success = 'успешно'
+    St_Unknown = 'неизвестная ошибка'
+    St_MobileBroadbandDeviceOff = 'модем выключен'
+    St_WiFiDeviceOff = 'Wi-Fi выключен'
+    St_EntitlementCheckTimeout = 'тайм-аут проверки оператора'
+    St_EntitlementCheckFailure = 'оператор запретил раздачу'
+    St_OperationInProgress = 'операция уже выполняется'
+    St_BluetoothDeviceOff = 'Bluetooth выключен'
+    St_NetworkLimitedConnectivity = 'ограниченное подключение к сети'
+    State_On = 'ВКЛЮЧЕНА'
+    State_Off = 'выключена'
+    State_InTransition = 'переключается...'
+    State_Unknown = 'неизвестно'
+    NoInternet = 'Компьютер не подключён к интернету. Сначала подключитесь к Wi-Fi точке (роутеру).'
+    NoInternetShort = 'нет подключения к интернету'
+    CapDisabled = 'Раздача с подключения «{0}» недоступна: {1}. Попробуйте резервный режим (netsh) или USB Wi-Fi адаптер.'
+    SsidLen = 'Имя сети (SSID) должно содержать от 1 до 32 символов.'
+    PassLen = 'Пароль должен содержать от 8 до 63 символов.'
+    BandUnsupported = 'Диапазон {0} ГГц не поддерживается адаптером — оставлен «Авто».'
+    BandNoApi = 'Выбор диапазона недоступен в этой версии Windows (нужна Windows 10 версии 2004+). Пропущено.'
+    AlreadyOn = 'Раздача уже включена.'
+    Started = 'Раздача включена.'
+    StartFail = 'Не удалось включить раздачу: {0}'
+    AlreadyOff = 'Раздача уже выключена.'
+    Stopped = 'Раздача выключена.'
+    StopFail = 'Не удалось выключить раздачу: {0}'
+    NeedAdmin = 'Нужны права администратора.'
+    LegacyNoDriver = 'Драйвер не поддерживает размещённую сеть (hostednetwork). Резервный режим невозможен.'
+    LegacyNoInternet = 'Не найдено подключение с доступом в интернет.'
+    LegacyOn = 'ICS: «{0}» -> «{1}». Резервная раздача включена.'
+    DiagWindows = 'Windows: {0} {1} (сборка {2})'
+    DiagAdmin = 'Права администратора: {0}'
+    Yes = 'да'
+    No = 'нет'
+    DiagUp = 'Интернет-подключение: {0}; Wi-Fi: {1}; SSID: {2}'
+    DiagHotspot = 'Мобильный хот-спот: {0}'
+    DiagNoUp = 'Интернет-подключение: НЕТ'
+    DiagSvc = 'Служба icssvc: {0}'
+    WatchStart = 'Сторожевой режим: проверка каждые 15 с. Ctrl+C — выход.'
+    WatchRestart = 'Раздача выключилась — включаю снова...'
+    Error = 'ОШИБКА: {0}'
+    Title = '{0} — раздача Wi-Fi'
+    AdminSuffix = ' (администратор)'
+    LblLang = 'Язык:'
+    BtnAbout = 'О программе'
+    GrpState = 'Состояние'
+    UpLabel = 'Источник интернета: {0}'
+    StateLabel = 'Раздача: {0}'
+    StateUnavailable = 'недоступна'
+    LblSsid = 'Имя сети (SSID):'
+    LblPass = 'Пароль (8–63):'
+    ShowPass = 'показать'
+    Generate = 'Сгенерировать'
+    LblBand = 'Диапазон:'
+    BandAuto = 'Авто'
+    Band24 = '2,4 ГГц'
+    Band5 = '5 ГГц'
+    BandHint = '«Авто» — рекомендуется'
+    BtnStart = '▶  Включить раздачу'
+    BtnStop = '■  Выключить'
+    BtnDiag = 'Диагностика'
+    BtnWinSettings = 'Параметры Windows'
+    ChkWatch = 'Автоматически включать снова, если раздача отключилась (сторож)'
+    ChkPeerless = 'Не выключать раздачу, когда нет подключённых устройств'
+    ChkAuto = 'Включать раздачу при входе в Windows (автозапуск)'
+    BtnLegacy = 'Резервный режим (netsh)…'
+    BtnLegacyStop = 'Остановить резервный'
+    Clients = 'Подключённые устройства: {0}'
+    ClientsOf = ' из {0}'
+    ColMac = 'MAC-адрес'
+    ColHost = 'Имя / IP'
+    LblLog = 'Журнал:'
+    StateChanged = 'Состояние: {0}'
+    Configuring = 'Настройка точки «{0}», диапазон {1}...'
+    Starting = 'Включение раздачи...'
+    Stopping = 'Выключение раздачи...'
+    CollectDiag = 'Сбор диагностики...'
+    DiagTitle = 'Диагностика'
+    PeerlessOff = 'Автовыключение без устройств отключено.'
+    PeerlessOn = 'Автовыключение без устройств включено (как по умолчанию).'
+    AutoOn = 'Автозапуск включён (задача «{0}»).'
+    AutoOff = 'Автозапуск выключен.'
+    LegacyConfirm = "Резервный режим использует устаревшую «размещённую сеть» (netsh wlan hostednetwork) и общий доступ (ICS).`n`nОн работает только со старыми драйверами Wi-Fi. Используйте его, если обычный режим недоступен.`n`nПродолжить?"
+    NotAdminWarn = 'Запущено без прав администратора: часть опций недоступна. Используйте Start-WiFiHotspot.bat.'
+    AboutTitle = 'О программе'
+    AboutDesc = 'Раздача интернета с компьютера на Windows 10/11: компьютер подключён к Wi-Fi точке (роутеру) и раздаёт интернет через собственную точку доступа.'
+    AboutVersion = 'Версия {0}'
+    AboutDevLabel = 'Разработчик:'
+    AboutDevName = 'Дилшод Имамалиев, PhD, доцент'
+    AboutDevPos = 'Заведующий кафедрой «Yoʻl muhandisligi va telematikasi», Ташкентский государственный транспортный университет'
+    AboutEmailLabel = 'E-mail:'
+    Close = 'Закрыть'
+}
+uz = @{
+    LangName = 'Oʻzbekcha'
+    Timeout = 'Amal {0} soniyada yakunlanmadi.'
+    Cap_Enabled = 'mavjud'
+    Cap_DisabledByGroupPolicy = 'guruh siyosati bilan taqiqlangan'
+    Cap_DisabledByHardwareLimitation = 'Wi-Fi adapter/drayver qoʻllab-quvvatlamaydi'
+    Cap_DisabledByOperator = 'operator tomonidan taqiqlangan'
+    Cap_DisabledBySku = 'Windowsning bu nashri qoʻllab-quvvatlamaydi'
+    Cap_DisabledByRequiredAppNotInstalled = 'kerakli ilova oʻrnatilmagan'
+    Cap_DisabledDueToUnknownCause = 'nomaʼlum sabab bilan mavjud emas'
+    Cap_DisabledBySystemCapability = 'tizim tomonidan oʻchirilgan'
+    St_Success = 'muvaffaqiyatli'
+    St_Unknown = 'nomaʼlum xato'
+    St_MobileBroadbandDeviceOff = 'modem oʻchirilgan'
+    St_WiFiDeviceOff = 'Wi-Fi oʻchirilgan'
+    St_EntitlementCheckTimeout = 'operator tekshiruvi vaqti tugadi'
+    St_EntitlementCheckFailure = 'operator tarqatishni taqiqladi'
+    St_OperationInProgress = 'amal allaqachon bajarilmoqda'
+    St_BluetoothDeviceOff = 'Bluetooth oʻchirilgan'
+    St_NetworkLimitedConnectivity = 'tarmoqqa ulanish cheklangan'
+    State_On = 'YOQILGAN'
+    State_Off = 'oʻchirilgan'
+    State_InTransition = 'almashmoqda...'
+    State_Unknown = 'nomaʼlum'
+    NoInternet = 'Kompyuter internetga ulanmagan. Avval Wi-Fi nuqtasiga (routerga) ulaning.'
+    NoInternetShort = 'internetga ulanish yoʻq'
+    CapDisabled = '«{0}» ulanishidan tarqatish mumkin emas: {1}. Zaxira rejimini (netsh) yoki USB Wi-Fi adapterni sinab koʻring.'
+    SsidLen = 'Tarmoq nomi (SSID) 1 dan 32 tagacha belgidan iborat boʻlishi kerak.'
+    PassLen = 'Parol 8 dan 63 tagacha belgidan iborat boʻlishi kerak.'
+    BandUnsupported = '{0} GGs diapazonini adapter qoʻllab-quvvatlamaydi — «Avto» qoldirildi.'
+    BandNoApi = 'Diapazonni tanlash Windowsning bu versiyasida mavjud emas (Windows 10, 2004+ kerak). Oʻtkazib yuborildi.'
+    AlreadyOn = 'Tarqatish allaqachon yoqilgan.'
+    Started = 'Tarqatish yoqildi.'
+    StartFail = 'Tarqatishni yoqib boʻlmadi: {0}'
+    AlreadyOff = 'Tarqatish allaqachon oʻchirilgan.'
+    Stopped = 'Tarqatish oʻchirildi.'
+    StopFail = 'Tarqatishni oʻchirib boʻlmadi: {0}'
+    NeedAdmin = 'Administrator huquqlari kerak.'
+    LegacyNoDriver = 'Drayver joylashtirilgan tarmoqni (hostednetwork) qoʻllab-quvvatlamaydi. Zaxira rejimi imkonsiz.'
+    LegacyNoInternet = 'Internetga ega ulanish topilmadi.'
+    LegacyOn = 'ICS: «{0}» -> «{1}». Zaxira tarqatish yoqildi.'
+    DiagWindows = 'Windows: {0} {1} (yigʻma {2})'
+    DiagAdmin = 'Administrator huquqlari: {0}'
+    Yes = 'ha'
+    No = 'yoʻq'
+    DiagUp = 'Internet ulanishi: {0}; Wi-Fi: {1}; SSID: {2}'
+    DiagHotspot = 'Mobil hotspot: {0}'
+    DiagNoUp = 'Internet ulanishi: YOʻQ'
+    DiagSvc = 'icssvc xizmati: {0}'
+    WatchStart = 'Kuzatuv rejimi: har 15 soniyada tekshiriladi. Chiqish — Ctrl+C.'
+    WatchRestart = 'Tarqatish oʻchib qoldi — qayta yoqilmoqda...'
+    Error = 'XATO: {0}'
+    Title = '{0} — Wi-Fi tarqatish'
+    AdminSuffix = ' (administrator)'
+    LblLang = 'Til:'
+    BtnAbout = 'Dastur haqida'
+    GrpState = 'Holat'
+    UpLabel = 'Internet manbai: {0}'
+    StateLabel = 'Tarqatish: {0}'
+    StateUnavailable = 'mavjud emas'
+    LblSsid = 'Tarmoq nomi (SSID):'
+    LblPass = 'Parol (8–63):'
+    ShowPass = 'koʻrsatish'
+    Generate = 'Yaratish'
+    LblBand = 'Diapazon:'
+    BandAuto = 'Avto'
+    Band24 = '2,4 GGs'
+    Band5 = '5 GGs'
+    BandHint = '«Avto» tavsiya etiladi'
+    BtnStart = '▶  Tarqatishni yoqish'
+    BtnStop = '■  Oʻchirish'
+    BtnDiag = 'Diagnostika'
+    BtnWinSettings = 'Windows sozlamalari'
+    ChkWatch = 'Tarqatish oʻchib qolsa, avtomatik qayta yoqish (kuzatuvchi)'
+    ChkPeerless = 'Ulangan qurilmalar boʻlmaganda tarqatishni oʻchirmaslik'
+    ChkAuto = 'Windowsga kirishda tarqatishni yoqish (avtoishga tushirish)'
+    BtnLegacy = 'Zaxira rejimi (netsh)…'
+    BtnLegacyStop = 'Zaxirani toʻxtatish'
+    Clients = 'Ulangan qurilmalar: {0}'
+    ClientsOf = ' / {0}'
+    ColMac = 'MAC-manzil'
+    ColHost = 'Nomi / IP'
+    LblLog = 'Jurnal:'
+    StateChanged = 'Holat: {0}'
+    Configuring = '«{0}» nuqtasi sozlanmoqda, diapazon {1}...'
+    Starting = 'Tarqatish yoqilmoqda...'
+    Stopping = 'Tarqatish oʻchirilmoqda...'
+    CollectDiag = 'Diagnostika maʼlumotlari yigʻilmoqda...'
+    DiagTitle = 'Diagnostika'
+    PeerlessOff = 'Qurilmalarsiz avtomatik oʻchish oʻchirildi.'
+    PeerlessOn = 'Qurilmalarsiz avtomatik oʻchish yoqildi (standart holat).'
+    AutoOn = 'Avtoishga tushirish yoqildi («{0}» vazifasi).'
+    AutoOff = 'Avtoishga tushirish oʻchirildi.'
+    LegacyConfirm = "Zaxira rejimi eskirgan «joylashtirilgan tarmoq» (netsh wlan hostednetwork) va umumiy kirish (ICS) dan foydalanadi.`n`nU faqat eski Wi-Fi drayverlari bilan ishlaydi. Oddiy rejim mavjud boʻlmaganda foydalaning.`n`nDavom etilsinmi?"
+    NotAdminWarn = 'Administrator huquqlarisiz ishga tushirildi: ayrim imkoniyatlar mavjud emas. Start-WiFiHotspot.bat dan foydalaning.'
+    AboutTitle = 'Dastur haqida'
+    AboutDesc = 'Windows 10/11 kompyuteridan internet tarqatish: kompyuter Wi-Fi nuqtasiga (routerga) ulangan va internetni oʻz kirish nuqtasi orqali tarqatadi.'
+    AboutVersion = 'Versiya {0}'
+    AboutDevLabel = 'Ishlab chiquvchi:'
+    AboutDevName = 'Dilshod Imamaliyev, PhD, dotsent'
+    AboutDevPos = 'Toshkent davlat transport universiteti, «Yoʻl muhandisligi va telematikasi» kafedrasi mudiri'
+    AboutEmailLabel = 'E-mail:'
+    Close = 'Yopish'
+}
+en = @{
+    LangName = 'English'
+    Timeout = 'The operation did not finish within {0} s.'
+    Cap_Enabled = 'available'
+    Cap_DisabledByGroupPolicy = 'blocked by Group Policy'
+    Cap_DisabledByHardwareLimitation = 'not supported by the Wi-Fi adapter/driver'
+    Cap_DisabledByOperator = 'blocked by the operator'
+    Cap_DisabledBySku = 'not supported by this Windows edition'
+    Cap_DisabledByRequiredAppNotInstalled = 'a required app is not installed'
+    Cap_DisabledDueToUnknownCause = 'unavailable for an unknown reason'
+    Cap_DisabledBySystemCapability = 'disabled by the system'
+    St_Success = 'success'
+    St_Unknown = 'unknown error'
+    St_MobileBroadbandDeviceOff = 'mobile broadband device is off'
+    St_WiFiDeviceOff = 'Wi-Fi is off'
+    St_EntitlementCheckTimeout = 'operator entitlement check timed out'
+    St_EntitlementCheckFailure = 'operator denied sharing'
+    St_OperationInProgress = 'operation already in progress'
+    St_BluetoothDeviceOff = 'Bluetooth is off'
+    St_NetworkLimitedConnectivity = 'limited network connectivity'
+    State_On = 'ON'
+    State_Off = 'off'
+    State_InTransition = 'switching...'
+    State_Unknown = 'unknown'
+    NoInternet = 'The computer is not connected to the internet. Connect to a Wi-Fi access point (router) first.'
+    NoInternetShort = 'no internet connection'
+    CapDisabled = 'Sharing from connection "{0}" is unavailable: {1}. Try legacy mode (netsh) or a USB Wi-Fi adapter.'
+    SsidLen = 'The network name (SSID) must be 1 to 32 characters long.'
+    PassLen = 'The password must be 8 to 63 characters long.'
+    BandUnsupported = 'The {0} GHz band is not supported by the adapter; "Auto" is used.'
+    BandNoApi = 'Band selection is not available in this Windows version (Windows 10 version 2004+ required). Skipped.'
+    AlreadyOn = 'Sharing is already on.'
+    Started = 'Sharing is on.'
+    StartFail = 'Could not turn sharing on: {0}'
+    AlreadyOff = 'Sharing is already off.'
+    Stopped = 'Sharing is off.'
+    StopFail = 'Could not turn sharing off: {0}'
+    NeedAdmin = 'Administrator rights are required.'
+    LegacyNoDriver = 'The driver does not support the hosted network. Legacy mode is not possible.'
+    LegacyNoInternet = 'No connection with internet access was found.'
+    LegacyOn = 'ICS: "{0}" -> "{1}". Legacy sharing is on.'
+    DiagWindows = 'Windows: {0} {1} (build {2})'
+    DiagAdmin = 'Administrator rights: {0}'
+    Yes = 'yes'
+    No = 'no'
+    DiagUp = 'Internet connection: {0}; Wi-Fi: {1}; SSID: {2}'
+    DiagHotspot = 'Mobile hotspot: {0}'
+    DiagNoUp = 'Internet connection: NONE'
+    DiagSvc = 'icssvc service: {0}'
+    WatchStart = 'Watchdog mode: checking every 15 s. Press Ctrl+C to exit.'
+    WatchRestart = 'Sharing turned off; turning it on again...'
+    Error = 'ERROR: {0}'
+    Title = '{0} — Wi-Fi sharing'
+    AdminSuffix = ' (administrator)'
+    LblLang = 'Language:'
+    BtnAbout = 'About'
+    GrpState = 'Status'
+    UpLabel = 'Internet source: {0}'
+    StateLabel = 'Sharing: {0}'
+    StateUnavailable = 'unavailable'
+    LblSsid = 'Network name (SSID):'
+    LblPass = 'Password (8–63):'
+    ShowPass = 'show'
+    Generate = 'Generate'
+    LblBand = 'Band:'
+    BandAuto = 'Auto'
+    Band24 = '2.4 GHz'
+    Band5 = '5 GHz'
+    BandHint = '"Auto" is recommended'
+    BtnStart = '▶  Start sharing'
+    BtnStop = '■  Stop'
+    BtnDiag = 'Diagnostics'
+    BtnWinSettings = 'Windows settings'
+    ChkWatch = 'Turn sharing on again automatically if it switches off (watchdog)'
+    ChkPeerless = 'Keep sharing on when no devices are connected'
+    ChkAuto = 'Start sharing when I sign in to Windows (autostart)'
+    BtnLegacy = 'Legacy mode (netsh)…'
+    BtnLegacyStop = 'Stop legacy mode'
+    Clients = 'Connected devices: {0}'
+    ClientsOf = ' of {0}'
+    ColMac = 'MAC address'
+    ColHost = 'Name / IP'
+    LblLog = 'Log:'
+    StateChanged = 'Status: {0}'
+    Configuring = 'Configuring access point "{0}", band {1}...'
+    Starting = 'Turning sharing on...'
+    Stopping = 'Turning sharing off...'
+    CollectDiag = 'Collecting diagnostics...'
+    DiagTitle = 'Diagnostics'
+    PeerlessOff = 'Auto-off when no devices are connected is disabled.'
+    PeerlessOn = 'Auto-off when no devices are connected is enabled (Windows default).'
+    AutoOn = 'Autostart is on (task "{0}").'
+    AutoOff = 'Autostart is off.'
+    LegacyConfirm = "Legacy mode uses the deprecated hosted network (netsh wlan hostednetwork) and Internet Connection Sharing (ICS).`n`nIt works only with older Wi-Fi drivers. Use it when the normal mode is unavailable.`n`nContinue?"
+    NotAdminWarn = 'Running without administrator rights: some options are unavailable. Use Start-WiFiHotspot.bat.'
+    AboutTitle = 'About'
+    AboutDesc = 'Internet sharing from a Windows 10/11 computer: the computer is connected to a Wi-Fi access point (router) and shares the internet through its own access point.'
+    AboutVersion = 'Version {0}'
+    AboutDevLabel = 'Developer:'
+    AboutDevName = 'Dilshod Imamaliyev, PhD, Associate Professor'
+    AboutDevPos = 'Head of the Department of Road Engineering and Telematics, Tashkent State Transport University'
+    AboutEmailLabel = 'E-mail:'
+    Close = 'Close'
+}
+}
+$script:LangCodes = @('ru', 'uz', 'en')
+$script:Lang = 'ru'
+
+function T([string]$Key) {
+    $s = $script:I18n[$script:Lang][$Key]
+    if ($null -eq $s) { $s = $script:I18n['en'][$Key] }
+    if ($null -eq $s) { $s = $Key }
+    if ($args.Count -gt 0) { $s -f $args } else { $s }
+}
+
+# Текст по значению перечисления WinRT (Cap_*, St_*, State_*)
+function TEnum([string]$Prefix, $Value) {
+    $k = "$Prefix$Value"
+    if ($script:I18n[$script:Lang].ContainsKey($k)) { T $k } else { "$Value" }
+}
 
 function Test-IsAdmin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -74,7 +417,7 @@ $script:AsTaskAction = [System.WindowsRuntimeSystemExtensions].GetMethods() | Wh
 function Wait-Task([System.Threading.Tasks.Task]$Task, [int]$TimeoutSec) {
     $deadline = [DateTime]::Now.AddSeconds($TimeoutSec)
     while (-not $Task.IsCompleted) {
-        if ([DateTime]::Now -gt $deadline) { throw "Операция не завершилась за $TimeoutSec с." }
+        if ([DateTime]::Now -gt $deadline) { throw (T 'Timeout' $TimeoutSec) }
         # не «замораживаем» окно GUI во время ожидания
         if ('System.Windows.Forms.Application' -as [type]) { [System.Windows.Forms.Application]::DoEvents() }
         Start-Sleep -Milliseconds 100
@@ -91,37 +434,6 @@ function Wait-WinRtOperation($Operation, [Type]$ResultType, [int]$TimeoutSec = 4
 function Wait-WinRtAction($Action, [int]$TimeoutSec = 40) {
     $task = $script:AsTaskAction.Invoke($null, @($Action))
     Wait-Task $task $TimeoutSec
-}
-
-# --------------------------------------------------------------------------
-#  Тексты состояний
-# --------------------------------------------------------------------------
-$script:CapabilityText = @{
-    'Enabled'                          = 'доступна'
-    'DisabledByGroupPolicy'            = 'запрещена групповой политикой'
-    'DisabledByHardwareLimitation'     = 'не поддерживается Wi-Fi адаптером/драйвером'
-    'DisabledByOperator'               = 'запрещена оператором'
-    'DisabledBySku'                    = 'не поддерживается этой редакцией Windows'
-    'DisabledByRequiredAppNotInstalled'= 'нет требуемого приложения'
-    'DisabledDueToUnknownCause'        = 'недоступна по неизвестной причине'
-    'DisabledBySystemCapability'       = 'отключена системой'
-}
-$script:StatusText = @{
-    'Success'                    = 'успешно'
-    'Unknown'                    = 'неизвестная ошибка'
-    'MobileBroadbandDeviceOff'   = 'модем выключен'
-    'WiFiDeviceOff'              = 'Wi-Fi выключен'
-    'EntitlementCheckTimeout'    = 'тайм-аут проверки оператора'
-    'EntitlementCheckFailure'    = 'оператор запретил раздачу'
-    'OperationInProgress'        = 'операция уже выполняется'
-    'BluetoothDeviceOff'         = 'Bluetooth выключен'
-    'NetworkLimitedConnectivity' = 'ограниченное подключение к сети'
-}
-$script:StateText = @{
-    'On'           = 'ВКЛЮЧЕНА'
-    'Off'          = 'выключена'
-    'InTransition' = 'переключается...'
-    'Unknown'      = 'неизвестно'
 }
 
 # --------------------------------------------------------------------------
@@ -144,21 +456,18 @@ function Get-UpstreamInfo {
 
 function Get-TetheringManager {
     $up = Get-UpstreamInfo
-    if ($null -eq $up) {
-        throw 'Компьютер не подключён к интернету. Сначала подключитесь к Wi-Fi точке (роутеру).'
-    }
+    if ($null -eq $up) { throw (T 'NoInternet') }
     $cap = [Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager]::GetTetheringCapabilityFromConnectionProfile($up.Profile)
-    if ("$cap" -ne 'Enabled') {
-        $t = $script:CapabilityText["$cap"]; if (-not $t) { $t = "$cap" }
-        throw "Раздача с подключения «$($up.Name)» недоступна: $t. Попробуйте резервный режим (netsh) или USB Wi-Fi адаптер."
-    }
+    if ("$cap" -ne 'Enabled') { throw (T 'CapDisabled' $up.Name (TEnum 'Cap_' $cap)) }
     [Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager]::CreateFromConnectionProfile($up.Profile)
 }
 
 function Get-HotspotStatus {
     $up = Get-UpstreamInfo
+    $upText = T 'NoInternetShort'
+    if ($up) { $upText = if ($up.Ssid) { "$($up.Name) (Wi-Fi: $($up.Ssid))" } else { $up.Name } }
     $result = [ordered]@{
-        Upstream     = if ($up) { if ($up.Ssid) { "$($up.Name) (Wi-Fi: $($up.Ssid))" } else { $up.Name } } else { 'нет подключения к интернету' }
+        Upstream     = $upText
         UpstreamWlan = if ($up) { $up.IsWlan } else { $false }
         State        = 'Unknown'
         Ssid         = ''
@@ -195,12 +504,8 @@ function Get-HotspotStatus {
 }
 
 function Set-HotspotConfig([string]$NewSsid, [string]$NewPassword, [string]$NewBand) {
-    if ([string]::IsNullOrWhiteSpace($NewSsid) -or $NewSsid.Length -gt 32) {
-        throw 'Имя сети (SSID) должно содержать от 1 до 32 символов.'
-    }
-    if ($NewPassword.Length -lt 8 -or $NewPassword.Length -gt 63) {
-        throw 'Пароль должен содержать от 8 до 63 символов.'
-    }
+    if ([string]::IsNullOrWhiteSpace($NewSsid) -or $NewSsid.Length -gt 32) { throw (T 'SsidLen') }
+    if ($NewPassword.Length -lt 8 -or $NewPassword.Length -gt 63) { throw (T 'PassLen') }
     $tm  = Get-TetheringManager
     $cfg = $tm.GetCurrentAccessPointConfiguration()
     $cfg.Ssid       = $NewSsid
@@ -212,11 +517,11 @@ function Set-HotspotConfig([string]$NewSsid, [string]$NewPassword, [string]$NewB
             if ($value -eq $bandEnum::Auto -or $cfg.IsBandSupported($value)) {
                 $cfg.Band = $value
             } else {
-                Write-Log "Диапазон $NewBand ГГц не поддерживается адаптером — оставлен «Авто»."
+                Write-Log (T 'BandUnsupported' $NewBand)
                 $cfg.Band = $bandEnum::Auto
             }
         } catch {
-            Write-Log 'Выбор диапазона недоступен в этой версии Windows (нужна 10 версии 2004+). Пропущено.'
+            Write-Log (T 'BandNoApi')
         }
     }
     Wait-WinRtAction ($tm.ConfigureAccessPointAsync($cfg))
@@ -224,20 +529,20 @@ function Set-HotspotConfig([string]$NewSsid, [string]$NewPassword, [string]$NewB
 
 function Start-Hotspot {
     $tm = Get-TetheringManager
-    if ("$($tm.TetheringOperationalState)" -eq 'On') { Write-Log 'Раздача уже включена.'; return $true }
+    if ("$($tm.TetheringOperationalState)" -eq 'On') { Write-Log (T 'AlreadyOn'); return $true }
     $r = Wait-WinRtOperation ($tm.StartTetheringAsync()) ([Windows.Networking.NetworkOperators.NetworkOperatorTetheringOperationResult])
-    if ("$($r.Status)" -eq 'Success') { Write-Log 'Раздача включена.'; return $true }
-    $t = $script:StatusText["$($r.Status)"]; if (-not $t) { $t = "$($r.Status)" }
-    $extra = if ($r.AdditionalErrorMessage) { " ($($r.AdditionalErrorMessage))" } else { '' }
-    throw "Не удалось включить раздачу: $t$extra"
+    if ("$($r.Status)" -eq 'Success') { Write-Log (T 'Started'); return $true }
+    $msg = TEnum 'St_' $r.Status
+    if ($r.AdditionalErrorMessage) { $msg += " ($($r.AdditionalErrorMessage))" }
+    throw (T 'StartFail' $msg)
 }
 
 function Stop-Hotspot {
     $tm = Get-TetheringManager
-    if ("$($tm.TetheringOperationalState)" -eq 'Off') { Write-Log 'Раздача уже выключена.'; return }
+    if ("$($tm.TetheringOperationalState)" -eq 'Off') { Write-Log (T 'AlreadyOff'); return }
     $r = Wait-WinRtOperation ($tm.StopTetheringAsync()) ([Windows.Networking.NetworkOperators.NetworkOperatorTetheringOperationResult])
-    if ("$($r.Status)" -eq 'Success') { Write-Log 'Раздача выключена.' }
-    else { throw "Не удалось выключить раздачу: $($r.Status) $($r.AdditionalErrorMessage)" }
+    if ("$($r.Status)" -eq 'Success') { Write-Log (T 'Stopped') }
+    else { throw (T 'StopFail' "$(TEnum 'St_' $r.Status) $($r.AdditionalErrorMessage)") }
 }
 
 # Windows сама выключает хот-спот, если к нему никто не подключён (обычно через 5 мин).
@@ -246,7 +551,7 @@ function Get-PeerlessTimeoutDisabled {
     catch { $false }
 }
 function Set-PeerlessTimeoutDisabled([bool]$Disabled) {
-    if (-not (Test-IsAdmin)) { throw 'Нужны права администратора.' }
+    if (-not (Test-IsAdmin)) { throw (T 'NeedAdmin') }
     if (-not (Test-Path $script:IcsRegPath)) { New-Item -Path $script:IcsRegPath -Force | Out-Null }
     $v = if ($Disabled) { 0 } else { 1 }
     New-ItemProperty -Path $script:IcsRegPath -Name PeerlessTimeoutEnabled -Value $v -PropertyType DWord -Force | Out-Null
@@ -277,21 +582,20 @@ function Set-IcsSharing([string]$PublicName, [string]$PrivateName, [bool]$Enable
 }
 
 function Start-LegacyHotspot([string]$NewSsid, [string]$NewPassword) {
-    if (-not (Test-IsAdmin)) { throw 'Резервный режим требует прав администратора.' }
-    if ($NewPassword.Length -lt 8) { throw 'Пароль должен содержать не менее 8 символов.' }
+    if (-not (Test-IsAdmin)) { throw (T 'NeedAdmin') }
+    if ($NewPassword.Length -lt 8 -or $NewPassword.Length -gt 63) { throw (T 'PassLen') }
     Write-Log (Invoke-Netsh "wlan set hostednetwork mode=allow ssid=`"$NewSsid`" key=`"$NewPassword`" keyUsage=persistent")
-    $out = Invoke-Netsh 'wlan start hostednetwork'
-    Write-Log $out
+    Write-Log (Invoke-Netsh 'wlan start hostednetwork')
     $virt = Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceDescription -like '*Hosted Network*' } | Select-Object -First 1
-    if (-not $virt) { throw 'Драйвер не поддерживает размещённую сеть (hostednetwork). Резервный режим невозможен.' }
+    if (-not $virt) { throw (T 'LegacyNoDriver') }
     $pub = Get-NetConnectionProfile | Where-Object { $_.IPv4Connectivity -eq 'Internet' -and $_.InterfaceAlias -ne $virt.Name } | Select-Object -First 1
-    if (-not $pub) { throw 'Не найдено подключение с доступом в интернет.' }
+    if (-not $pub) { throw (T 'LegacyNoInternet') }
     Set-IcsSharing -PublicName $pub.InterfaceAlias -PrivateName $virt.Name -Enable $true
-    Write-Log "ICS: «$($pub.InterfaceAlias)» -> «$($virt.Name)». Резервная раздача включена."
+    Write-Log (T 'LegacyOn' $pub.InterfaceAlias $virt.Name)
 }
 
 function Stop-LegacyHotspot {
-    if (-not (Test-IsAdmin)) { throw 'Нужны права администратора.' }
+    if (-not (Test-IsAdmin)) { throw (T 'NeedAdmin') }
     try { Set-IcsSharing -PublicName '' -PrivateName '' -Enable $false } catch { Write-Log "ICS: $($_.Exception.Message)" }
     Write-Log (Invoke-Netsh 'wlan stop hostednetwork')
 }
@@ -299,18 +603,18 @@ function Stop-LegacyHotspot {
 function Get-Diagnostics {
     $sb = New-Object System.Text.StringBuilder
     $os = Get-CimInstance Win32_OperatingSystem
-    [void]$sb.AppendLine("Windows: $($os.Caption) $($os.Version) (сборка $($os.BuildNumber))")
-    [void]$sb.AppendLine("Права администратора: $(if (Test-IsAdmin) {'да'} else {'нет'})")
+    [void]$sb.AppendLine("$script:AppName $script:AppVersion")
+    [void]$sb.AppendLine((T 'DiagWindows' $os.Caption $os.Version $os.BuildNumber))
+    [void]$sb.AppendLine((T 'DiagAdmin' $(if (Test-IsAdmin) { T 'Yes' } else { T 'No' })))
     $up = Get-UpstreamInfo
     if ($up) {
-        [void]$sb.AppendLine("Интернет-подключение: $($up.Name); Wi-Fi: $($up.IsWlan); SSID: $($up.Ssid)")
+        [void]$sb.AppendLine((T 'DiagUp' $up.Name $up.IsWlan $up.Ssid))
         $cap = [Windows.Networking.NetworkOperators.NetworkOperatorTetheringManager]::GetTetheringCapabilityFromConnectionProfile($up.Profile)
-        $t = $script:CapabilityText["$cap"]; if (-not $t) { $t = "$cap" }
-        [void]$sb.AppendLine("Мобильный хот-спот: $t")
+        [void]$sb.AppendLine((T 'DiagHotspot' (TEnum 'Cap_' $cap)))
     } else {
-        [void]$sb.AppendLine('Интернет-подключение: НЕТ')
+        [void]$sb.AppendLine((T 'DiagNoUp'))
     }
-    [void]$sb.AppendLine("Служба icssvc: $((Get-Service icssvc -ErrorAction SilentlyContinue).Status)")
+    [void]$sb.AppendLine((T 'DiagSvc' (Get-Service icssvc -ErrorAction SilentlyContinue).Status))
     [void]$sb.AppendLine('')
     [void]$sb.AppendLine('=== netsh wlan show interfaces ===')
     [void]$sb.AppendLine((Invoke-Netsh 'wlan show interfaces'))
@@ -323,17 +627,23 @@ function Get-Diagnostics {
 # --------------------------------------------------------------------------
 #  Настройки и автозапуск
 # --------------------------------------------------------------------------
+function Get-DefaultLang {
+    $c = (Get-UICulture).TwoLetterISOLanguageName
+    if ($script:LangCodes -contains $c) { $c } else { 'ru' }
+}
+
 function Get-Settings {
-    $s = [ordered]@{ Ssid = "Hotspot-$env:COMPUTERNAME"; Password = ''; Band = 'Auto'; Watchdog = $true }
+    $s = [ordered]@{ Ssid = "Hotspot-$env:COMPUTERNAME"; Password = ''; Band = 'Auto'; Watchdog = $true; Lang = (Get-DefaultLang) }
     if (Test-Path $script:SettingsFile) {
         try {
             $j = Get-Content $script:SettingsFile -Raw -Encoding UTF8 | ConvertFrom-Json
-            foreach ($k in @('Ssid', 'Password', 'Band', 'Watchdog')) {
+            foreach ($k in @('Ssid', 'Password', 'Band', 'Watchdog', 'Lang')) {
                 if ($j.PSObject.Properties[$k]) { $s[$k] = $j.$k }
             }
         } catch { }
     }
     if ($s.Ssid.Length -gt 32) { $s.Ssid = $s.Ssid.Substring(0, 32) }
+    if ($script:LangCodes -notcontains $s.Lang) { $s.Lang = 'ru' }
     [pscustomobject]$s
 }
 
@@ -347,7 +657,7 @@ function Get-AutostartEnabled {
 }
 
 function Set-AutostartEnabled([bool]$Enabled) {
-    if (-not (Test-IsAdmin)) { throw 'Нужны права администратора.' }
+    if (-not (Test-IsAdmin)) { throw (T 'NeedAdmin') }
     if ($Enabled) {
         $ps  = Join-Path $env:WINDIR 'System32\WindowsPowerShell\v1.0\powershell.exe'
         $arg = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PSCommandPath`" -Start -Watchdog"
@@ -378,8 +688,10 @@ function Write-Log([string]$Message) {
 # --------------------------------------------------------------------------
 #  Режим командной строки
 # --------------------------------------------------------------------------
+$settings = Get-Settings
+$script:Lang = if ($Lang) { $Lang } else { $settings.Lang }
+
 if ($Start -or $Stop -or $Status) {
-    $settings = Get-Settings
     if ($Ssid)     { $settings.Ssid = $Ssid }
     if ($Password) { $settings.Password = $Password }
     if ($Band)     { $settings.Band = $Band }
@@ -396,13 +708,13 @@ if ($Start -or $Stop -or $Status) {
             }
             [void](Start-Hotspot)
             if ($Watchdog) {
-                Write-Log 'Сторожевой режим: проверка каждые 15 с. Ctrl+C — выход.'
+                Write-Log (T 'WatchStart')
                 while ($true) {
                     Start-Sleep -Seconds 15
                     try {
                         $tm = Get-TetheringManager
                         if ("$($tm.TetheringOperationalState)" -eq 'Off') {
-                            Write-Log 'Раздача выключилась — включаю снова...'
+                            Write-Log (T 'WatchRestart')
                             [void](Start-Hotspot)
                         }
                     } catch { Write-Log $_.Exception.Message }
@@ -411,7 +723,7 @@ if ($Start -or $Stop -or $Status) {
         }
         exit 0
     } catch {
-        Write-Log "ОШИБКА: $($_.Exception.Message)"
+        Write-Log (T 'Error' $_.Exception.Message)
         exit 2
     }
 }
@@ -423,60 +735,55 @@ Add-Type -AssemblyName System.Windows.Forms
 Add-Type -AssemblyName System.Drawing
 [System.Windows.Forms.Application]::EnableVisualStyles()
 
-$settings = Get-Settings
-$isAdmin  = Test-IsAdmin
+$isAdmin = Test-IsAdmin
+$script:BandValues = @('Auto', '2.4', '5')
 
 $form = New-Object System.Windows.Forms.Form
-$form.Text = "$script:AppName — раздача Wi-Fi" + $(if ($isAdmin) { ' (администратор)' } else { '' })
-$form.Size = New-Object System.Drawing.Size(640, 720)
+$form.Size = New-Object System.Drawing.Size(640, 756)
 $form.MinimumSize = $form.Size
 $form.StartPosition = 'CenterScreen'
 $form.Font = New-Object System.Drawing.Font('Segoe UI', 9.5)
 
-function New-Label($text, $x, $y, $w = 150) {
-    $l = New-Object System.Windows.Forms.Label
-    $l.Text = $text; $l.Location = New-Object System.Drawing.Point($x, $y); $l.Size = New-Object System.Drawing.Size($w, 22)
-    $form.Controls.Add($l); $l
+function New-Ctl([string]$Type, [int]$X, [int]$Y, [int]$W, [int]$H, $Parent = $form) {
+    $c = New-Object "System.Windows.Forms.$Type"
+    $c.Location = New-Object System.Drawing.Point($X, $Y)
+    $c.Size = New-Object System.Drawing.Size($W, $H)
+    $Parent.Controls.Add($c)
+    $c
 }
 
+# --- язык и «О программе» ---
+$lblLang = New-Ctl Label 16 12 80 22
+$lblLang.TextAlign = 'MiddleLeft'
+$cmbLang = New-Ctl ComboBox 100 10 150 24
+$cmbLang.DropDownStyle = 'DropDownList'
+foreach ($code in $script:LangCodes) { [void]$cmbLang.Items.Add($script:I18n[$code].LangName) }
+$btnAbout = New-Ctl Button 472 8 140 28
+$btnAbout.Anchor = 'Top,Right'
+
 # --- состояние ---
-$grpState = New-Object System.Windows.Forms.GroupBox
-$grpState.Text = 'Состояние'; $grpState.Location = New-Object System.Drawing.Point(12, 8); $grpState.Size = New-Object System.Drawing.Size(600, 82)
+$grpState = New-Ctl GroupBox 12 44 600 82
 $grpState.Anchor = 'Top,Left,Right'
-$form.Controls.Add($grpState)
-
-$lblUp = New-Object System.Windows.Forms.Label
-$lblUp.Location = New-Object System.Drawing.Point(12, 22); $lblUp.Size = New-Object System.Drawing.Size(575, 22)
-$lblUp.Text = 'Источник интернета: ...'
-$grpState.Controls.Add($lblUp)
-
-$lblState = New-Object System.Windows.Forms.Label
-$lblState.Location = New-Object System.Drawing.Point(12, 48); $lblState.Size = New-Object System.Drawing.Size(575, 24)
+$lblUp = New-Ctl Label 12 22 575 22 $grpState
+$lblState = New-Ctl Label 12 48 575 24 $grpState
 $lblState.Font = New-Object System.Drawing.Font('Segoe UI', 11, [System.Drawing.FontStyle]::Bold)
-$lblState.Text = 'Раздача: ...'
-$grpState.Controls.Add($lblState)
 
 # --- параметры сети ---
-$null = New-Label 'Имя сети (SSID):' 16 104
-$txtSsid = New-Object System.Windows.Forms.TextBox
-$txtSsid.Location = New-Object System.Drawing.Point(170, 101); $txtSsid.Size = New-Object System.Drawing.Size(260, 24); $txtSsid.MaxLength = 32
+$lblSsid = New-Ctl Label 16 140 150 22
+$txtSsid = New-Ctl TextBox 170 137 260 24
+$txtSsid.MaxLength = 32
 $txtSsid.Text = $settings.Ssid
-$form.Controls.Add($txtSsid)
 
-$null = New-Label 'Пароль (8–63):' 16 136
-$txtPass = New-Object System.Windows.Forms.TextBox
-$txtPass.Location = New-Object System.Drawing.Point(170, 133); $txtPass.Size = New-Object System.Drawing.Size(260, 24); $txtPass.MaxLength = 63
+$lblPass = New-Ctl Label 16 172 150 22
+$txtPass = New-Ctl TextBox 170 169 260 24
+$txtPass.MaxLength = 63
 $txtPass.UseSystemPasswordChar = $true
 $txtPass.Text = $settings.Password
-$form.Controls.Add($txtPass)
 
-$chkShow = New-Object System.Windows.Forms.CheckBox
-$chkShow.Text = 'показать'; $chkShow.Location = New-Object System.Drawing.Point(440, 134); $chkShow.Size = New-Object System.Drawing.Size(90, 22)
+$chkShow = New-Ctl CheckBox 440 170 170 22
 $chkShow.Add_CheckedChanged({ $txtPass.UseSystemPasswordChar = -not $chkShow.Checked })
-$form.Controls.Add($chkShow)
 
-$btnGen = New-Object System.Windows.Forms.Button
-$btnGen.Text = 'Сгенерировать'; $btnGen.Location = New-Object System.Drawing.Point(440, 100); $btnGen.Size = New-Object System.Drawing.Size(120, 26)
+$btnGen = New-Ctl Button 440 136 150 26
 $btnGen.Add_Click({
     $chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789'.ToCharArray()
     $rng = New-Object System.Security.Cryptography.RNGCryptoServiceProvider
@@ -484,110 +791,126 @@ $btnGen.Add_Click({
     $txtPass.Text = -join ($bytes | ForEach-Object { $chars[$_ % $chars.Length] })
     $chkShow.Checked = $true
 })
-$form.Controls.Add($btnGen)
 
-$null = New-Label 'Диапазон:' 16 168
-$cmbBand = New-Object System.Windows.Forms.ComboBox
+$lblBand = New-Ctl Label 16 204 150 22
+$cmbBand = New-Ctl ComboBox 170 201 260 24
 $cmbBand.DropDownStyle = 'DropDownList'
-$cmbBand.Location = New-Object System.Drawing.Point(170, 165); $cmbBand.Size = New-Object System.Drawing.Size(260, 24)
-[void]$cmbBand.Items.AddRange(@('Auto', '2.4', '5'))
-$cmbBand.SelectedItem = if ($cmbBand.Items.Contains([string]$settings.Band)) { [string]$settings.Band } else { 'Auto' }
-$form.Controls.Add($cmbBand)
-$lblBandHint = New-Label '«Auto» — рекомендуется' 440 168 170
+$lblBandHint = New-Ctl Label 440 204 175 22
 $lblBandHint.ForeColor = [System.Drawing.Color]::Gray
 
 # --- кнопки ---
-$btnStart = New-Object System.Windows.Forms.Button
-$btnStart.Text = '▶  Включить раздачу'; $btnStart.Location = New-Object System.Drawing.Point(16, 204); $btnStart.Size = New-Object System.Drawing.Size(190, 38)
+$btnStart = New-Ctl Button 16 240 190 38
 $btnStart.BackColor = [System.Drawing.Color]::FromArgb(220, 245, 225)
-$form.Controls.Add($btnStart)
-
-$btnStop = New-Object System.Windows.Forms.Button
-$btnStop.Text = '■  Выключить'; $btnStop.Location = New-Object System.Drawing.Point(214, 204); $btnStop.Size = New-Object System.Drawing.Size(150, 38)
-$form.Controls.Add($btnStop)
-
-$btnDiag = New-Object System.Windows.Forms.Button
-$btnDiag.Text = 'Диагностика'; $btnDiag.Location = New-Object System.Drawing.Point(372, 204); $btnDiag.Size = New-Object System.Drawing.Size(120, 38)
-$form.Controls.Add($btnDiag)
-
-$btnSettings = New-Object System.Windows.Forms.Button
-$btnSettings.Text = 'Параметры Windows'; $btnSettings.Location = New-Object System.Drawing.Point(498, 204); $btnSettings.Size = New-Object System.Drawing.Size(114, 38)
+$btnStop = New-Ctl Button 214 240 150 38
+$btnDiag = New-Ctl Button 372 240 120 38
+$btnSettings = New-Ctl Button 498 240 114 38
 $btnSettings.Add_Click({ Start-Process 'ms-settings:network-mobilehotspot' })
-$form.Controls.Add($btnSettings)
 
 # --- опции ---
-$chkWatch = New-Object System.Windows.Forms.CheckBox
-$chkWatch.Text = 'Автоматически включать снова, если раздача отключилась (сторож)'
-$chkWatch.Location = New-Object System.Drawing.Point(16, 252); $chkWatch.Size = New-Object System.Drawing.Size(590, 22)
+$chkWatch = New-Ctl CheckBox 16 288 596 22
 $chkWatch.Checked = [bool]$settings.Watchdog
-$form.Controls.Add($chkWatch)
-
-$chkPeerless = New-Object System.Windows.Forms.CheckBox
-$chkPeerless.Text = 'Не выключать раздачу, когда нет подключённых устройств'
-$chkPeerless.Location = New-Object System.Drawing.Point(16, 276); $chkPeerless.Size = New-Object System.Drawing.Size(590, 22)
+$chkPeerless = New-Ctl CheckBox 16 312 596 22
 $chkPeerless.Checked = Get-PeerlessTimeoutDisabled
 $chkPeerless.Enabled = $isAdmin
-$form.Controls.Add($chkPeerless)
-
-$chkAuto = New-Object System.Windows.Forms.CheckBox
-$chkAuto.Text = 'Включать раздачу при входе в Windows (автозапуск)'
-$chkAuto.Location = New-Object System.Drawing.Point(16, 300); $chkAuto.Size = New-Object System.Drawing.Size(590, 22)
+$chkAuto = New-Ctl CheckBox 16 336 596 22
 $chkAuto.Checked = Get-AutostartEnabled
 $chkAuto.Enabled = $isAdmin
-$form.Controls.Add($chkAuto)
-
-$btnLegacy = New-Object System.Windows.Forms.Button
-$btnLegacy.Text = 'Резервный режим (netsh)…'; $btnLegacy.Location = New-Object System.Drawing.Point(16, 326); $btnLegacy.Size = New-Object System.Drawing.Size(210, 28)
+$btnLegacy = New-Ctl Button 16 362 210 28
 $btnLegacy.Enabled = $isAdmin
-$form.Controls.Add($btnLegacy)
-
-$btnLegacyStop = New-Object System.Windows.Forms.Button
-$btnLegacyStop.Text = 'Остановить резервный'; $btnLegacyStop.Location = New-Object System.Drawing.Point(232, 326); $btnLegacyStop.Size = New-Object System.Drawing.Size(180, 28)
+$btnLegacyStop = New-Ctl Button 232 362 180 28
 $btnLegacyStop.Enabled = $isAdmin
-$form.Controls.Add($btnLegacyStop)
 
 # --- клиенты ---
-$lblClients = New-Label 'Подключённые устройства: 0' 16 364 400
-$lvClients = New-Object System.Windows.Forms.ListView
+$lblClients = New-Ctl Label 16 400 400 22
+$lvClients = New-Ctl ListView 16 424 596 110
 $lvClients.View = 'Details'; $lvClients.FullRowSelect = $true; $lvClients.GridLines = $true
-$lvClients.Location = New-Object System.Drawing.Point(16, 388); $lvClients.Size = New-Object System.Drawing.Size(596, 110)
 $lvClients.Anchor = 'Top,Left,Right'
-[void]$lvClients.Columns.Add('MAC-адрес', 170)
-[void]$lvClients.Columns.Add('Имя / IP', 400)
-$form.Controls.Add($lvClients)
+[void]$lvClients.Columns.Add('', 170)
+[void]$lvClients.Columns.Add('', 400)
 
 # --- журнал ---
-$null = New-Label 'Журнал:' 16 506
-$txtLog = New-Object System.Windows.Forms.TextBox
+$lblLog = New-Ctl Label 16 542 200 22
+$txtLog = New-Ctl TextBox 16 566 596 136
 $txtLog.Multiline = $true; $txtLog.ScrollBars = 'Vertical'; $txtLog.ReadOnly = $true
 $txtLog.Font = New-Object System.Drawing.Font('Consolas', 9)
-$txtLog.Location = New-Object System.Drawing.Point(16, 530); $txtLog.Size = New-Object System.Drawing.Size(596, 136)
 $txtLog.Anchor = 'Top,Bottom,Left,Right'
-$form.Controls.Add($txtLog)
 $script:LogBox = $txtLog
 
 # --- логика ---
 $script:WantOn    = $false
 $script:Busy      = $false
 $script:LastState = ''
+$script:LastSt    = $null
 $script:Tick      = 0
+
+function Set-ClientsLabel($st) {
+    $t = T 'Clients' $st.ClientCount
+    if ($st.MaxClients) { $t += (T 'ClientsOf' $st.MaxClients) }
+    $lblClients.Text = $t
+}
+
+function Show-State($st) {
+    $lblUp.Text = T 'UpLabel' $st.Upstream
+    if ($st.Error) {
+        $lblState.Text = T 'StateLabel' (T 'StateUnavailable')
+        $lblState.ForeColor = [System.Drawing.Color]::Firebrick
+    } else {
+        $t = TEnum 'State_' $st.State
+        if ($st.State -eq 'On') { $t += "   «$($st.Ssid)»" }
+        $lblState.Text = T 'StateLabel' $t
+        $lblState.ForeColor = if ($st.State -eq 'On') { [System.Drawing.Color]::ForestGreen } else { [System.Drawing.Color]::DimGray }
+    }
+    Set-ClientsLabel $st
+}
+
+# Применить выбранный язык ко всем элементам окна
+function Set-UiLanguage([string]$Code) {
+    $script:Lang = $Code
+    $form.Text = (T 'Title' $script:AppName) + $(if ($isAdmin) { T 'AdminSuffix' } else { '' })
+    $lblLang.Text = T 'LblLang'
+    $btnAbout.Text = T 'BtnAbout'
+    $grpState.Text = T 'GrpState'
+    $lblSsid.Text = T 'LblSsid'
+    $lblPass.Text = T 'LblPass'
+    $chkShow.Text = T 'ShowPass'
+    $btnGen.Text = T 'Generate'
+    $lblBand.Text = T 'LblBand'
+    $sel = [Math]::Max(0, $cmbBand.SelectedIndex)
+    $cmbBand.Items.Clear()
+    [void]$cmbBand.Items.AddRange(@((T 'BandAuto'), (T 'Band24'), (T 'Band5')))
+    $cmbBand.SelectedIndex = $sel
+    $lblBandHint.Text = T 'BandHint'
+    $btnStart.Text = T 'BtnStart'
+    $btnStop.Text = T 'BtnStop'
+    $btnDiag.Text = T 'BtnDiag'
+    $btnSettings.Text = T 'BtnWinSettings'
+    $chkWatch.Text = T 'ChkWatch'
+    $chkPeerless.Text = T 'ChkPeerless'
+    $chkAuto.Text = T 'ChkAuto'
+    $btnLegacy.Text = T 'BtnLegacy'
+    $btnLegacyStop.Text = T 'BtnLegacyStop'
+    $lvClients.Columns[0].Text = T 'ColMac'
+    $lvClients.Columns[1].Text = T 'ColHost'
+    $lblLog.Text = T 'LblLog'
+    if ($script:LastSt) { Show-State $script:LastSt }
+    else {
+        $lblUp.Text = T 'UpLabel' '...'
+        $lblState.Text = T 'StateLabel' '...'
+        $lblClients.Text = T 'Clients' 0
+    }
+}
 
 function Update-Status {
     $st = Get-HotspotStatus
-    $lblUp.Text = "Источник интернета: $($st.Upstream)"
+    $script:LastSt = $st
+    Show-State $st
     if ($st.Error) {
-        $lblState.Text = 'Раздача: недоступна'
-        $lblState.ForeColor = [System.Drawing.Color]::Firebrick
         if ($script:LastState -ne "ERR:$($st.Error)") { Write-Log $st.Error }
         $script:LastState = "ERR:$($st.Error)"
     } else {
-        $t = $script:StateText[$st.State]; if (-not $t) { $t = $st.State }
-        $lblState.Text = "Раздача: $t" + $(if ($st.State -eq 'On') { "   «$($st.Ssid)»" } else { '' })
-        $lblState.ForeColor = if ($st.State -eq 'On') { [System.Drawing.Color]::ForestGreen } else { [System.Drawing.Color]::DimGray }
-        if ($script:LastState -and $script:LastState -ne $st.State) { Write-Log "Состояние: $t" }
+        if ($script:LastState -and $script:LastState -ne $st.State) { Write-Log (T 'StateChanged' (TEnum 'State_' $st.State)) }
         $script:LastState = $st.State
     }
-    $lblClients.Text = "Подключённые устройства: $($st.ClientCount)" + $(if ($st.MaxClients) { " из $($st.MaxClients)" } else { '' })
     $lvClients.BeginUpdate(); $lvClients.Items.Clear()
     foreach ($c in $st.Clients) {
         $item = New-Object System.Windows.Forms.ListViewItem($c.Mac)
@@ -604,7 +927,7 @@ function Invoke-Safe([scriptblock]$Block) {
     $form.Cursor = [System.Windows.Forms.Cursors]::WaitCursor
     try { & $Block }
     catch {
-        Write-Log "ОШИБКА: $($_.Exception.Message)"
+        Write-Log (T 'Error' $_.Exception.Message)
         [System.Windows.Forms.MessageBox]::Show($_.Exception.Message, $script:AppName, 'OK', 'Warning') | Out-Null
     }
     finally {
@@ -614,17 +937,89 @@ function Invoke-Safe([scriptblock]$Block) {
 }
 
 function Save-FormSettings {
-    $s = [pscustomobject]@{ Ssid = $txtSsid.Text.Trim(); Password = $txtPass.Text; Band = [string]$cmbBand.SelectedItem; Watchdog = $chkWatch.Checked }
+    $s = [pscustomobject]@{
+        Ssid     = $txtSsid.Text.Trim()
+        Password = $txtPass.Text
+        Band     = $script:BandValues[[Math]::Max(0, $cmbBand.SelectedIndex)]
+        Watchdog = $chkWatch.Checked
+        Lang     = $script:Lang
+    }
     Save-Settings $s
     $s
 }
 
+function Show-About {
+    $f = New-Object System.Windows.Forms.Form
+    $f.Text = T 'AboutTitle'
+    $f.Size = New-Object System.Drawing.Size(520, 400)
+    $f.FormBorderStyle = 'FixedDialog'; $f.MaximizeBox = $false; $f.MinimizeBox = $false
+    $f.StartPosition = 'CenterParent'
+    $f.Font = $form.Font
+
+    $icon = New-Ctl Label 20 18 60 60 $f
+    $icon.Text = [char]::ConvertFromUtf32(0x1F4F6)
+    $icon.Font = New-Object System.Drawing.Font('Segoe UI Emoji', 28)
+
+    $name = New-Ctl Label 90 20 400 32 $f
+    $name.Text = $script:AppName
+    $name.Font = New-Object System.Drawing.Font('Segoe UI', 16, [System.Drawing.FontStyle]::Bold)
+
+    $ver = New-Ctl Label 92 54 400 22 $f
+    $ver.Text = T 'AboutVersion' $script:AppVersion
+    $ver.ForeColor = [System.Drawing.Color]::Gray
+
+    $desc = New-Ctl Label 20 90 470 64 $f
+    $desc.Text = T 'AboutDesc'
+
+    $sep = New-Ctl Label 20 160 470 2 $f
+    $sep.BorderStyle = 'Fixed3D'
+
+    $devL = New-Ctl Label 20 172 470 22 $f
+    $devL.Text = T 'AboutDevLabel'
+    $devL.ForeColor = [System.Drawing.Color]::Gray
+
+    $dev = New-Ctl Label 20 194 470 24 $f
+    $dev.Text = T 'AboutDevName'
+    $dev.Font = New-Object System.Drawing.Font('Segoe UI', 10.5, [System.Drawing.FontStyle]::Bold)
+
+    $pos = New-Ctl Label 20 220 470 44 $f
+    $pos.Text = T 'AboutDevPos'
+
+    $mailL = New-Ctl Label 20 270 70 22 $f
+    $mailL.Text = T 'AboutEmailLabel'
+    $mail = New-Ctl LinkLabel 92 270 300 22 $f
+    $mail.Text = $script:DevEmail
+    $mail.Add_LinkClicked({ try { Start-Process "mailto:$($script:DevEmail)?subject=$([uri]::EscapeDataString("$script:AppName $script:AppVersion"))" } catch { } })
+
+    $copy = New-Ctl Label 20 300 300 22 $f
+    $copy.Text = "© $script:AppYear Dilshod Imamaliyev"
+    $copy.ForeColor = [System.Drawing.Color]::Gray
+
+    $ok = New-Ctl Button 390 318 100 30 $f
+    $ok.Text = T 'Close'
+    $ok.DialogResult = 'OK'
+    $f.AcceptButton = $ok
+    $f.CancelButton = $ok
+    [void]$f.ShowDialog($form)
+    $f.Dispose()
+}
+
+$cmbLang.Add_SelectedIndexChanged({
+    $code = $script:LangCodes[$cmbLang.SelectedIndex]
+    if ($code -ne $script:Lang -or -not $btnStart.Text) {
+        Set-UiLanguage $code
+        [void](Save-FormSettings)
+    }
+})
+
+$btnAbout.Add_Click({ Show-About })
+
 $btnStart.Add_Click({
     Invoke-Safe {
         $s = Save-FormSettings
-        Write-Log "Настройка точки «$($s.Ssid)», диапазон $($s.Band)..."
+        Write-Log (T 'Configuring' $s.Ssid $cmbBand.SelectedItem)
         Set-HotspotConfig $s.Ssid $s.Password $s.Band
-        Write-Log 'Включение раздачи...'
+        Write-Log (T 'Starting')
         [void](Start-Hotspot)
         $script:WantOn = $true
         Start-Sleep -Milliseconds 800
@@ -635,7 +1030,7 @@ $btnStart.Add_Click({
 $btnStop.Add_Click({
     Invoke-Safe {
         $script:WantOn = $false
-        Write-Log 'Выключение раздачи...'
+        Write-Log (T 'Stopping')
         Stop-Hotspot
         [void](Update-Status)
     }
@@ -643,10 +1038,10 @@ $btnStop.Add_Click({
 
 $btnDiag.Add_Click({
     Invoke-Safe {
-        Write-Log 'Сбор диагностики...'
+        Write-Log (T 'CollectDiag')
         $text = Get-Diagnostics
         $f = New-Object System.Windows.Forms.Form
-        $f.Text = 'Диагностика'; $f.Size = New-Object System.Drawing.Size(760, 600); $f.StartPosition = 'CenterParent'
+        $f.Text = T 'DiagTitle'; $f.Size = New-Object System.Drawing.Size(760, 600); $f.StartPosition = 'CenterParent'
         $tb = New-Object System.Windows.Forms.TextBox
         $tb.Multiline = $true; $tb.ScrollBars = 'Both'; $tb.WordWrap = $false; $tb.ReadOnly = $true; $tb.Dock = 'Fill'
         $tb.Font = New-Object System.Drawing.Font('Consolas', 9); $tb.Text = $text
@@ -658,7 +1053,7 @@ $btnDiag.Add_Click({
 $chkPeerless.Add_Click({
     Invoke-Safe {
         Set-PeerlessTimeoutDisabled $chkPeerless.Checked
-        Write-Log $(if ($chkPeerless.Checked) { 'Автовыключение без устройств отключено.' } else { 'Автовыключение без устройств включено (как по умолчанию).' })
+        Write-Log $(if ($chkPeerless.Checked) { T 'PeerlessOff' } else { T 'PeerlessOn' })
     }
 })
 
@@ -666,7 +1061,7 @@ $chkAuto.Add_Click({
     Invoke-Safe {
         if ($chkAuto.Checked) { [void](Save-FormSettings) }
         Set-AutostartEnabled $chkAuto.Checked
-        Write-Log $(if ($chkAuto.Checked) { "Автозапуск включён (задача «$script:TaskName»)." } else { 'Автозапуск выключен.' })
+        Write-Log $(if ($chkAuto.Checked) { T 'AutoOn' $script:TaskName } else { T 'AutoOff' })
     }
 })
 
@@ -674,9 +1069,7 @@ $chkWatch.Add_Click({ [void](Save-FormSettings) })
 
 $btnLegacy.Add_Click({
     Invoke-Safe {
-        $ans = [System.Windows.Forms.MessageBox]::Show(
-            "Резервный режим использует устаревшую «размещённую сеть» (netsh wlan hostednetwork) и общий доступ (ICS).`n`nОн работает только со старыми драйверами Wi-Fi. Используйте его, если обычный режим недоступен.`n`nПродолжить?",
-            $script:AppName, 'YesNo', 'Question')
+        $ans = [System.Windows.Forms.MessageBox]::Show((T 'LegacyConfirm'), $script:AppName, 'YesNo', 'Question')
         if ($ans -ne 'Yes') { return }
         $s = Save-FormSettings
         Start-LegacyHotspot $s.Ssid $s.Password
@@ -695,16 +1088,23 @@ $timer.Add_Tick({
         $script:Tick++
         # сторож: каждые ~15 с, если пользователь включал раздачу
         if ($chkWatch.Checked -and $script:WantOn -and ($script:Tick % 5 -eq 0) -and -not $st.Error -and $st.State -eq 'Off') {
-            Write-Log 'Раздача отключилась — включаю снова...'
-            try { [void](Start-Hotspot) } catch { Write-Log "ОШИБКА: $($_.Exception.Message)" }
+            Write-Log (T 'WatchRestart')
+            try { [void](Start-Hotspot) } catch { Write-Log (T 'Error' $_.Exception.Message) }
         }
     } catch {
-        Write-Log "ОШИБКА: $($_.Exception.Message)"
+        Write-Log (T 'Error' $_.Exception.Message)
     } finally { $script:Busy = $false }
 })
 
+# начальная настройка языка и диапазона
+$bandIdx = [Array]::IndexOf($script:BandValues, [string]$settings.Band)
+[void]$cmbBand.Items.AddRange(@('', '', ''))
+$cmbBand.SelectedIndex = [Math]::Max(0, $bandIdx)
+Set-UiLanguage $script:Lang
+$cmbLang.SelectedIndex = [Array]::IndexOf($script:LangCodes, $script:Lang)
+
 $form.Add_Shown({
-    if (-not $isAdmin) { Write-Log 'Запущено без прав администратора: часть опций недоступна. Используйте Start-WiFiHotspot.bat.' }
+    if (-not $isAdmin) { Write-Log (T 'NotAdminWarn') }
     try {
         $st = Update-Status
         if ($st.State -eq 'On') { $script:WantOn = $true }

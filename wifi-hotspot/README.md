@@ -1,5 +1,11 @@
 # WiFi Hotspot — раздача Wi-Fi с компьютера на Windows
 
+**Версия 1.1** · Интерфейс: русский / oʻzbekcha / English
+
+**Разработчик:** Дилшод Имамалиев (Dilshod Imamaliyev), PhD, доцент — заведующий кафедрой
+«Yoʻl muhandisligi va telematikasi», Ташкентский государственный транспортный университет.
+E-mail: [dilimshod@gmail.com](mailto:dilimshod@gmail.com)
+
 Программа для схемы **«роутер → Wi-Fi → компьютер → Wi-Fi → телефоны/ноутбуки»**:
 компьютер подключён к Wi-Fi точке и раздаёт этот же интернет через собственную
 точку доступа (как репитер). Работает и при подключении по кабелю/модему.
@@ -26,6 +32,8 @@
 
 | Функция | Описание |
 |---|---|
+| Язык интерфейса | Русский, узбекский (латиница), английский — переключается в окне сверху; по умолчанию — язык Windows |
+| О программе | Версия, описание, сведения о разработчике и ссылка на e-mail |
 | Включить / выключить | Через системный API «Мобильный хот-спот» (WinRT `NetworkOperatorTetheringManager`) |
 | Имя сети, пароль, диапазон | Авто / 2,4 ГГц / 5 ГГц; генератор пароля |
 | Сторож | Если раздача отключилась (переподключение к роутеру, сон) — включает снова |
@@ -41,7 +49,7 @@
 
 ```bat
 powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Start -Ssid "Kafedra" -Password "Pass12345" -Band Auto
-powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Status
+powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Status -Lang uz
 powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Stop
 powershell -ExecutionPolicy Bypass -File WiFiHotspot.ps1 -Start -Watchdog
 ```
