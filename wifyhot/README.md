@@ -17,6 +17,20 @@ E-mail: [dilimshod@gmail.com](mailto:dilimshod@gmail.com)
   одновременном подключении к Wi-Fi. Большинство современных адаптеров
   (Intel, Realtek, MediaTek, Qualcomm) это умеют.
 
+## Установка (рекомендуется)
+
+Запустите **`WiFyHot-Setup-1.2.0.exe`** и следуйте мастеру (русский / oʻzbekcha / English):
+
+- программа ставится в `C:\Program Files\WiFyHot`;
+- создаются ярлыки в меню «Пуск» и (по выбору) на рабочем столе;
+- WiFyHot появляется в «Параметры → Приложения» / «Программы и компоненты»
+  (издатель, версия, контакт для связи);
+- установщик проверяет Windows 10/11 и наличие .NET Framework 4.8.
+
+Удаление: «Пуск → WiFyHot → Удалить WiFyHot» или через «Приложения». Удаляются
+программа, ярлыки, задача автозапуска и распакованные файлы; настройки (имя сети,
+пароль, язык) — по вашему выбору.
+
 ## Запуск (WiFyHot.exe)
 
 1. Подключите компьютер к Wi-Fi роутеру (интернет должен работать).
@@ -88,9 +102,11 @@ powershell -ExecutionPolicy Bypass -File WiFyHot.ps1 -Start -Watchdog
 Нужен .NET SDK 8 или новее (Windows, Linux или macOS):
 
 ```bash
-./build/build.sh        # результат: dist/WiFyHot.exe
+./build/build.sh        # dist/WiFyHot.exe и, если установлен NSIS 3, dist/WiFyHot-Setup-1.2.0.exe
 ```
 
 - `build/launcher/` — запускатель на C# (.NET Framework 4.8): иконка, манифест
   `requireAdministrator`, сведения о версии и авторе.
+- `installer/WiFyHot.nsi` — установщик NSIS (три языка, ярлыки, удаление);
+  `build/make_installer_art.py` рисует картинки мастера.
 - `build/make_icon.py` — рисует `WiFyHot.ico` / `WiFyHot.png` (нужен Pillow).
